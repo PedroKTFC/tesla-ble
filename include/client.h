@@ -8,6 +8,7 @@
 #include "mbedtls/ecdh.h"
 #include "mbedtls/pk.h"
 #include "mbedtls/sha1.h"
+#include "psa/crypto.h"
 #include <chrono>
 
 #include "defs.h"
@@ -219,6 +220,13 @@ namespace TeslaBLE
     UniversalMessage_RoutableMessage universal_message_;
     VCSEC_UnsignedMessage unsigned_message_;
     CarServer_Action action_message_;
+
+struct CryptoContext
+{
+    psa_key_id_t private_key = PSA_KEY_ID_NULL;
+    bool initialised = false;
+};
+CryptoContext crypto_context_;
 
     unsigned char public_key_id_[4];
     unsigned char public_key_[MBEDTLS_ECP_MAX_BYTES];
