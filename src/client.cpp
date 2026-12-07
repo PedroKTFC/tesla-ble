@@ -20,6 +20,7 @@
 #include <mbedtls/gcm.h>
 #include <mbedtls/pk.h>
 #include <mbedtls/sha1.h>
+//#include <mbedtls/pem.h>
 #include <pb_decode.h>
 #include <pb_encode.h>
 #include <sstream>
@@ -118,6 +119,28 @@ namespace TeslaBLE
       return TeslaBLE_Status_E_ERROR_INTERNAL;
     }
 
+
+psa_status_t status = psa_crypto_init();
+if (status != PSA_SUCCESS)
+{
+  LOG_ERROR ("PSA crypto initialisation failed: %d", status);
+// ***DELETE***  return TeslaBLE_Status_E_ERROR_INTERNAL;
+}
+psa_key_attributes_t attributes = PSA_KEY_ATTRIBUTES_INIT;
+psa_set_key_type(&attributes, PSA_KEY_TYPE_ECC_KEY_PAIR(PSA_ECC_FAMILY_SECP_R1));
+psa_set_key_bits(&attributes, 256);
+psa_set_key_usage_flags(&attributes, PSA_KEY_USAGE_EXPORT | PSA_KEY_USAGE_DERIVE);
+psa_set_key_algorithm(&attributes, PSA_ALG_ECDH);
+status = psa_generate_key(&attributes, &crypto_context_.private_key);
+if (status != PSA_SUCCESS)
+{
+    LOG_ERROR ("PSA key generation failed: %d", status);
+// ***DELETE***  return TeslaBLE_Status_E_ERROR_INTERNAL;
+}
+crypto_context_.initialised = true;
+psa_reset_key_attributes(&attributes);
+
+
     return this->generatePublicKey();
   }
 
@@ -161,6 +184,25 @@ namespace TeslaBLE
 
   int Client::getPrivateKey(pb_byte_t *output_buffer, size_t output_buffer_length, size_t *output_length)
   {
+
+
+mbedtls_pk_context pk;
+mbedtls_pk_init(&pk);
+// Copy the PSA private key into a temporary Mbed TLS context
+int status = mbedtls_pk_copy_from_psa (crypto_context_.private_key, &pk);
+if (status == 0)
+{
+  // Use the existing PEM writer
+  status = mbedtls_pk_write_key_pem (&pk, output_buffer, output_buffer_length);
+}
+mbedtls_pk_free(&pk);
+if (status != 0)
+{
+  LOG_ERROR("Failed to write private key: -0x%04x", (unsigned int)-status);
+  return TeslaBLE_Status_E_ERROR_INTERNAL;
+}
+
+
     int return_code = mbedtls_pk_write_key_pem(private_key_context_.get(), output_buffer, output_buffer_length);
     if (return_code != 0)
     {
@@ -195,6 +237,28 @@ namespace TeslaBLE
       return TeslaBLE_Status_E_ERROR_INTERNAL;
     }
     return this->GenerateKeyId();
+
+
+if ((crypto_context_ == nullptr) || (!crypto_context_.initialised) || (crypto_context_.private_key == PSA_KEY_ID_NULL))
+{
+  LOG_ERROR ("PSA private key is not initialised");
+  return TeslaBLE_Status_E_ERROR_INTERNAL;
+}
+psa_status_t status = psa_export_public_key(crypto_context_.private_key, this->public_key_, sizeof(this->public_key_), &this->public_key_size_);
+if (status != PSA_SUCCESS)
+{
+  LOG_ERROR("PSA public key export failed: %d", (int)status);
+  return TeslaBLE_Status_E_ERROR_INTERNAL;
+}
+if (this->public_key_size_ != 65)
+{
+  LOG_ERROR("Unexpected public key size: %u", (unsigned int)this->public_key_size_);
+  return TeslaBLE_Status_E_ERROR_INTERNAL;
+}
+
+return this->GenerateKeyId();
+
+
   }
 
   int Client::GenerateKeyId()
@@ -207,8 +271,18 @@ namespace TeslaBLE
       return TeslaBLE_Status_E_ERROR_INTERNAL;
     }
 
+
+size_t hash_length = 0;
+psa_status_t status = psa_hash_compute (PSA_ALG_SHA_1, this->public_key_, this->public_key_size_, buffer, sizeof(buffer), &hash_length);
+if ((status != PSA_SUCCESS) || (hash_length != sizeof(buffer)))
+{
+    LOG_ERROR ("PSA SHA1 KeyId hash error: %d", (int)status);
+    return TeslaBLE_Status_E_ERROR_INTERNAL;
+}
+
+
     // we only need the first 4 bytes
-    memcpy(this->public_key_id_, buffer, 4);
+    memcpy (this->public_key_id_, buffer, 4);
     return TeslaBLE_Status_E_OK;
   }
     /*
@@ -326,7 +400,7 @@ namespace TeslaBLE
                                     size_t input_buffer_length,
                                     UniversalMessage_RoutableMessage *output)
   {
-    LOG_INFO ("[parseUniversalMessage] Entering at version 2026.12.0-dev %s", TAG);
+    LOG_INFO ("[parseUniversalMessage] Entering at version 2026.12.1-psa %s", TAG);
     return decodeProtoBuffer (input_buffer, input_buffer_length, UniversalMessage_RoutableMessage_fields, output, "parseUniversalMessage");
   }
 
@@ -708,6 +782,214 @@ namespace TeslaBLE
     {
       LOG_ERROR("Failed to build car action message");
       return status;
+    }
+    return TeslaBLE_Status_E_OK;
+  }
+
+  int Client::buildCarServerGetVehicleDataMessage (pb_byte_t *output_buffer,
+                                                   size_t *output_length,
+                                                   int which_get
+                                                  )
+  /*
+  *   Function to build a CarServer_GetVehicleData message.
+  */
+  {
+    // Build generic part
+    action_message_                                                            = CarServer_Action_init_default;
+    action_message_.which_action_msg                                           = CarServer_Action_vehicleAction_tag;
+    action_message_.action_msg.vehicleAction                                   = CarServer_VehicleAction_init_default;
+    action_message_.action_msg.vehicleAction.which_vehicle_action_msg          = CarServer_VehicleAction_getVehicleData_tag;
+    
+    auto& vehicle_action_msg_          = action_message_.action_msg.vehicleAction.vehicle_action_msg; // For legibility
+    vehicle_action_msg_.getVehicleData = CarServer_GetVehicleData_init_default;
+    // Now the get specific part
+    switch (which_get)
+    {
+      case CarServer_GetVehicleData_getChargeState_tag:
+        vehicle_action_msg_.getVehicleData.getChargeState     = CarServer_GetChargeState_init_default;
+        vehicle_action_msg_.getVehicleData.has_getChargeState = true;
+        break;
+      case CarServer_GetVehicleData_getClimateState_tag:
+        vehicle_action_msg_.getVehicleData.getClimateState     = CarServer_GetClimateState_init_default;
+        vehicle_action_msg_.getVehicleData.has_getClimateState = true;
+        break;
+      case CarServer_GetVehicleData_getDriveState_tag:
+        vehicle_action_msg_.getVehicleData.getDriveState     = CarServer_GetDriveState_init_default;
+        vehicle_action_msg_.getVehicleData.has_getDriveState = true;
+        break;
+      case CarServer_GetVehicleData_getLocationState_tag:
+        vehicle_action_msg_.getVehicleData.getLocationState     = CarServer_GetLocationState_init_default;
+        vehicle_action_msg_.getVehicleData.has_getLocationState = true;
+        break;
+      case CarServer_GetVehicleData_getClosuresState_tag:
+        vehicle_action_msg_.getVehicleData.getClosuresState     = CarServer_GetClosuresState_init_default;
+        vehicle_action_msg_.getVehicleData.has_getClosuresState = true;
+        break;
+      case CarServer_GetVehicleData_getTirePressureState_tag:
+        vehicle_action_msg_.getVehicleData.getTirePressureState     = CarServer_GetTirePressureState_init_default;
+        vehicle_action_msg_.getVehicleData.has_getTirePressureState = true;
+        break;
+      case CarServer_GetVehicleData_getChargeScheduleState_tag:
+        vehicle_action_msg_.getVehicleData.getChargeScheduleState     = CarServer_GetChargeScheduleState_init_default;
+        vehicle_action_msg_.getVehicleData.has_getChargeScheduleState = true;
+        break;
+      default:
+        LOG_ERROR ("Invalid which_get type, action message not built");
+        return TeslaBLE_Status_E_ERROR_INTERNAL;
+    }
+    // Add it to the message
+    int status = this->buildCarServerActionPayload(&action_message_, output_buffer, output_length);
+    if (status != TeslaBLE_Status_E_OK)
+    {
+      LOG_ERROR("[buildCarServerGetVehicleDataMessage] Failed to build car action message");
+      return status;
+    }
+    return TeslaBLE_Status_E_OK;
+  }
+
+  int Client::buildCarServerVehicleActionMessage (int32_t set_value,
+                                                  pb_byte_t *output_buffer,
+                                                  size_t *output_length,
+                                                  int which_tag,
+                                                  uint64_t long_param
+                                                 )
+  {
+    // Build generic part action.action_msg.vehicleAction
+    action_message_                                                   = CarServer_Action_init_default;
+    action_message_.which_action_msg                                  = CarServer_Action_vehicleAction_tag;
+    action_message_.action_msg.vehicleAction                          = CarServer_VehicleAction_init_default;
+    action_message_.action_msg.vehicleAction.which_vehicle_action_msg = which_tag;
+    // Now the  specific part.
+    auto& vehicle_action_msg_ = action_message_.action_msg.vehicleAction.vehicle_action_msg; // For legibility
+    switch (which_tag)
+    {
+      case CarServer_VehicleAction_setChargingAmpsAction_tag: 
+        vehicle_action_msg_.setChargingAmpsAction               = CarServer_SetChargingAmpsAction_init_default;
+        vehicle_action_msg_.setChargingAmpsAction.charging_amps = set_value;
+        break;
+      case CarServer_VehicleAction_chargingSetLimitAction_tag:
+        vehicle_action_msg_.chargingSetLimitAction         = CarServer_ChargingSetLimitAction_init_default;
+        vehicle_action_msg_.chargingSetLimitAction.percent = set_value;
+        break;
+      case CarServer_VehicleAction_chargingStartStopAction_tag:
+        vehicle_action_msg_.chargingStartStopAction = CarServer_ChargingStartStopAction_init_default;
+        if (set_value == 1)
+        {
+          vehicle_action_msg_.chargingStartStopAction.which_charging_action = CarServer_ChargingStartStopAction_start_tag;
+          vehicle_action_msg_.chargingStartStopAction.charging_action.start = CarServer_Void_init_default;
+        }
+        else
+        {
+          vehicle_action_msg_.chargingStartStopAction.which_charging_action = CarServer_ChargingStartStopAction_stop_tag;
+          vehicle_action_msg_.chargingStartStopAction.charging_action.stop  = CarServer_Void_init_default;
+        }
+        break;
+      case CarServer_VehicleAction_vehicleControlSetSentryModeAction_tag:
+        vehicle_action_msg_.vehicleControlSetSentryModeAction    = CarServer_VehicleControlSetSentryModeAction_init_default;
+        vehicle_action_msg_.vehicleControlSetSentryModeAction.on = (set_value != 0);
+        break;
+      case CarServer_VehicleAction_hvacAutoAction_tag:
+        vehicle_action_msg_.hvacAutoAction          = CarServer_HvacAutoAction_init_default;
+        vehicle_action_msg_.hvacAutoAction.power_on = (set_value != 0);
+        vehicle_action_msg_.hvacAutoAction.manual_override = true;
+        break;
+      case CarServer_VehicleAction_hvacSteeringWheelHeaterAction_tag:
+        vehicle_action_msg_.hvacSteeringWheelHeaterAction          = CarServer_HvacSteeringWheelHeaterAction_init_default;
+        vehicle_action_msg_.hvacSteeringWheelHeaterAction.power_on = (set_value != 0);
+        break;
+      case CarServer_VehicleAction_chargePortDoorOpen_tag:
+        vehicle_action_msg_.chargePortDoorOpen             = CarServer_ChargePortDoorOpen_init_default;
+        vehicle_action_msg_.chargePortDoorOpen.dummy_field = 1;
+        break;
+      case CarServer_VehicleAction_chargePortDoorClose_tag:
+        vehicle_action_msg_.chargePortDoorClose             = CarServer_ChargePortDoorClose_init_default;
+        vehicle_action_msg_.chargePortDoorClose.dummy_field = 1;
+        break;
+      case CarServer_VehicleAction_vehicleControlFlashLightsAction_tag:
+        vehicle_action_msg_.vehicleControlFlashLightsAction             = CarServer_VehicleControlFlashLightsAction_init_default;
+        vehicle_action_msg_.vehicleControlFlashLightsAction.dummy_field = 1;
+        break;
+      case CarServer_VehicleAction_vehicleControlHonkHornAction_tag:
+        vehicle_action_msg_.vehicleControlHonkHornAction             = CarServer_VehicleControlHonkHornAction_init_default;
+        vehicle_action_msg_.vehicleControlHonkHornAction.dummy_field = 1;
+        break;
+      case CarServer_VehicleAction_vehicleControlWindowAction_tag:
+        vehicle_action_msg_.vehicleControlWindowAction = CarServer_VehicleControlWindowAction_init_default;
+        if (set_value == 1)
+        {
+          vehicle_action_msg_.vehicleControlWindowAction.which_action = CarServer_VehicleControlWindowAction_vent_tag;
+          vehicle_action_msg_.vehicleControlWindowAction.action.vent  = CarServer_Void_init_default;
+        }
+        else
+        {
+          vehicle_action_msg_.vehicleControlWindowAction.which_action = CarServer_VehicleControlWindowAction_close_tag;
+          vehicle_action_msg_.vehicleControlWindowAction.action.close = CarServer_Void_init_default;
+        }
+        break;
+      case CarServer_VehicleAction_hvacSetPreconditioningMaxAction_tag:
+        vehicle_action_msg_.hvacSetPreconditioningMaxAction    = CarServer_HvacSetPreconditioningMaxAction_init_default;
+        vehicle_action_msg_.hvacSetPreconditioningMaxAction.on = (set_value != 0);
+        vehicle_action_msg_.hvacSetPreconditioningMaxAction.manual_override = true;
+        break;
+      case CarServer_VehicleAction_hvacTemperatureAdjustmentAction_tag:
+        vehicle_action_msg_.hvacTemperatureAdjustmentAction                       = CarServer_HvacTemperatureAdjustmentAction_init_default;
+        vehicle_action_msg_.hvacTemperatureAdjustmentAction.driver_temp_celsius   = set_value;
+        vehicle_action_msg_.hvacTemperatureAdjustmentAction.passenger_temp_celsius = set_value;
+        break;
+      case CarServer_VehicleAction_mediaPlayAction_tag:
+        vehicle_action_msg_.mediaPlayAction             = CarServer_MediaPlayAction_init_default;
+        vehicle_action_msg_.mediaPlayAction.dummy_field = 1;
+        break;
+      case CarServer_VehicleAction_mediaNextTrack_tag:
+        vehicle_action_msg_.mediaNextTrack             = CarServer_MediaNextTrack_init_default;
+        vehicle_action_msg_.mediaNextTrack.dummy_field = 1;
+        break;
+      case CarServer_VehicleAction_mediaPreviousTrack_tag:
+        vehicle_action_msg_.mediaPreviousTrack             = CarServer_MediaPreviousTrack_init_default;
+        vehicle_action_msg_.mediaPreviousTrack.dummy_field = 1;
+        break;
+      case CarServer_VehicleAction_setLowPowerModeAction_tag:
+        vehicle_action_msg_.setLowPowerModeAction                = CarServer_SetLowPowerModeAction_init_default;
+        vehicle_action_msg_.setLowPowerModeAction.low_power_mode = (set_value != 0);
+        break;
+      case CarServer_VehicleAction_setKeepAccessoryPowerModeAction_tag:
+        vehicle_action_msg_.setKeepAccessoryPowerModeAction                           = CarServer_SetKeepAccessoryPowerModeAction_init_default;
+        vehicle_action_msg_.setKeepAccessoryPowerModeAction.keep_accessory_power_mode = (set_value != 0);
+        break;
+      case CarServer_VehicleAction_removeChargeScheduleAction_tag:
+        vehicle_action_msg_.removeChargeScheduleAction    = CarServer_RemoveChargeScheduleAction_init_default;
+        vehicle_action_msg_.removeChargeScheduleAction.id = long_param;
+        break;
+      case CarServer_VehicleAction_setCabinOverheatProtectionAction_tag :
+        vehicle_action_msg_.setCabinOverheatProtectionAction    = CarServer_SetCabinOverheatProtectionAction_init_default;
+        switch (set_value)
+        {
+          // Note the Tesla tags do not include an "off" tag hence "hard-coded" 0 here
+          case 0:
+            break; // No need to do anything as init_default sets it to off
+          case CarServer_SetCabinOverheatProtectionAction_on_tag:
+            vehicle_action_msg_.setCabinOverheatProtectionAction.on       = true;
+            vehicle_action_msg_.setCabinOverheatProtectionAction.fan_only = false;
+            break;
+          case CarServer_SetCabinOverheatProtectionAction_fan_only_tag:
+            vehicle_action_msg_.setCabinOverheatProtectionAction.on       = true;
+            vehicle_action_msg_.setCabinOverheatProtectionAction.fan_only = true;
+            break;
+          default:
+            LOG_ERROR ("Tag type %i, unexpected overheat set_value received %i", which_tag, set_value);
+            return TeslaBLE_Status_E_ERROR_INTERNAL;
+        }
+        break;
+      default:
+        LOG_ERROR ("Tag type %i, car server vehicle action message not built", which_tag);
+        return TeslaBLE_Status_E_ERROR_INTERNAL;
+    }
+    // Add it to the message
+    int status = this->buildCarServerActionPayload(&action_message_, output_buffer, output_length);
+    if (status != TeslaBLE_Status_E_OK)
+    {
+        LOG_ERROR ("Failed to build car server vehicle action message");
+        return status;
     }
     return TeslaBLE_Status_E_OK;
   }
