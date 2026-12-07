@@ -239,7 +239,7 @@ if (status != 0)
     return this->GenerateKeyId();
 
 
-if ((crypto_context_ == nullptr) || (!crypto_context_.initialised) || (crypto_context_.private_key == PSA_KEY_ID_NULL))
+if (((!crypto_context_.initialised) || (crypto_context_.private_key == PSA_KEY_ID_NULL))
 {
   LOG_ERROR ("PSA private key is not initialised");
   return TeslaBLE_Status_E_ERROR_INTERNAL;
