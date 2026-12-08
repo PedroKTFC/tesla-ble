@@ -391,7 +391,7 @@ if (this->public_key_size_ != 65)
   return TeslaBLE_Status_E_ERROR_INTERNAL;
 }
 
-return this->GenerateKeyId();
+//return this->GenerateKeyId();
 
 
   }
