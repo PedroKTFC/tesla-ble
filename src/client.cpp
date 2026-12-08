@@ -189,22 +189,32 @@ psa_reset_key_attributes(&attributes);
 mbedtls_pk_context pk;
 mbedtls_pk_init(&pk);
 // Copy the PSA private key into a temporary Mbed TLS context
-int status = mbedtls_pk_copy_from_psa (crypto_context_.private_key, &pk);
-if (status == 0)
+int ret = mbedtls_pk_copy_from_psa (crypto_context_.private_key, &pk);
+if (ret == 0)
 {
   // Use the existing PEM writer
-  status = mbedtls_pk_write_key_pem (&pk, output_buffer, output_buffer_length);
+  ret = mbedtls_pk_write_key_pem (&pk, output_buffer, output_buffer_length);
 }
 mbedtls_pk_free(&pk);
-if (status != 0)
+if (ret == 0)
 {
-  LOG_ERROR("Failed to write private key: -0x%04x", (unsigned int)-status);
+  LOG_INFO ("========== PSA PRIVATE KEY PEM ==========");
+  LOG_INFO ("\n%s", output_buffer);
+}
+else
+{
+  LOG_ERROR("Failed to write private key: -0x%04x", (unsigned int)-ret);
   return TeslaBLE_Status_E_ERROR_INTERNAL;
 }
 
 
     int return_code = mbedtls_pk_write_key_pem(private_key_context_.get(), output_buffer, output_buffer_length);
-    if (return_code != 0)
+    if (return_code == 0)
+    {
+      LOG_INFO ("========== MBED TLS PRIVATE KEY PEM ==========");
+      LOG_INFO ("\n%s", output_buffer);
+    }
+    else
     {
       LOG_ERROR("Failed to write private key");
       return TeslaBLE_Status_E_ERROR_INTERNAL;
