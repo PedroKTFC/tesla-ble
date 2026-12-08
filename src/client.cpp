@@ -72,6 +72,102 @@ namespace TeslaBLE
       }
       return TeslaBLE_Status_E_OK;
   }
+/*
+*  PSA does not process PEM structures so, to maintain backward compatibility with the original non-PSA implementation, we have to decode the PEM stored
+*  in NVS and extract the private scalar from the ASN.1 EC private-key structure in this helper. It also checks the curve OID is prime256v1 (P-256).
+*/
+static bool extract_p256_private_key (
+                                      const unsigned char *pem_data,
+                                      std::array<uint8_t,
+                                      32> &private_key)
+{
+    mbedtls_pem_context pem;
+    mbedtls_pem_init (&pem);
+    int ret = mbedtls_pem_read_buffer (&pem, "-----BEGIN EC PRIVATE KEY-----", "-----END EC PRIVATE KEY-----", pem_data, nullptr, 0, nullptr);
+    if (ret != 0)
+    {
+        LOG_ERROR ("PEM decoding failed: -0x%04x", static_cast<unsigned int>(-ret));
+        mbedtls_pem_free (&pem);
+        return false;
+    }
+    unsigned char *p = pem.buf;
+    const unsigned char *end = pem.buf + pem.buflen;
+    size_t sequence_length = 0;
+    ret = mbedtls_asn1_get_tag (&p, end, &sequence_length, 0x30);
+    if (ret != 0)
+    {
+      LOG_ERROR ("Invalid EC private key sequence");
+      mbedtls_pem_free(&pem);
+      return false;
+    }
+    const unsigned char *sequence_end = p + sequence_length;
+    if (sequence_end > end)
+    {
+      mbedtls_pem_free (&pem);
+      return false;
+    }
+    // ECPrivateKey version must be 1.
+    int version = 0;
+    ret = mbedtls_asn1_get_int (&p, sequence_end, &version);
+    if ((ret != 0) || (version != 1))
+    {
+      LOG_ERROR ("Invalid EC private key version");
+      mbedtls_pem_free(&pem);
+      return false;
+    }
+    // Extract the privateKey OCTET STRING.
+    size_t private_key_length = 0;
+    ret = mbedtls_asn1_get_tag (&p, sequence_end, &private_key_length, 0x04);
+    if ((ret != 0) || (private_key_length != private_key.size()))
+    {
+      LOG_ERROR ("Invalid P-256 private key length");
+      mbedtls_pem_free (&pem);
+      return false;
+    }
+    memcpy (private_key.data(), p, private_key.size());
+    p += private_key_length;
+    // Check the optional curve parameters if present.
+    // prime256v1 OID = 1.2.840.10045.3.1.7
+    static const uint8_t p256_oid[] = {0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x03, 0x01, 0x07};
+    while (p < sequence_end)
+    {
+      uint8_t tag = *p;
+      if (tag == 0xA0)
+      {
+        size_t params_length = 0;
+        ret = mbedtls_asn1_get_tag( &p, sequence_end, &params_length, 0xA0);
+        if ((ret != 0) || (p + params_length > sequence_end))
+        {
+          mbedtls_pem_free(&pem);
+          return false;
+        }
+        const unsigned char *params_end = p + params_length;
+        size_t oid_length = 0;
+        ret = mbedtls_asn1_get_tag (&p, params_end, &oid_length, 0x06);
+        if ((ret != 0) || (oid_length != sizeof (p256_oid)) || (memcmp (p, p256_oid, sizeof (p256_oid)) != 0))
+        {
+          LOG_ERROR ("EC private key is not P-256");
+          mbedtls_pem_free (&pem);
+          return false;
+        }
+        p = params_end;
+      }
+      else
+      {
+        // Skip optional publicKey [1] or other trailing fields.
+        size_t field_length = 0;
+        ret = mbedtls_asn1_get_tag (&p, sequence_end, &field_length, tag);
+        if ((ret != 0) || (p + field_length > sequence_end))
+        {
+          mbedtls_pem_free(&pem);
+          return false;
+        }
+        p += field_length;
+      }
+    }
+    mbedtls_pem_free (&pem);
+    return true;
+}
 
   /*
    * This will create a new private key, public key
