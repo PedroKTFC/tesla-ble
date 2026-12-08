@@ -123,7 +123,7 @@ namespace TeslaBLE
 psa_status_t status = psa_crypto_init();
 if (status != PSA_SUCCESS)
 {
-  LOG_ERROR ("PSA crypto initialisation failed: %d", status);
+  LOG_ERROR ("[PSA] crypto initialisation failed: %d", status);
 // ***DELETE***  return TeslaBLE_Status_E_ERROR_INTERNAL;
 }
 psa_key_attributes_t attributes = PSA_KEY_ATTRIBUTES_INIT;
@@ -134,7 +134,7 @@ psa_set_key_algorithm(&attributes, PSA_ALG_ECDH);
 status = psa_generate_key(&attributes, &crypto_context_.private_key);
 if (status != PSA_SUCCESS)
 {
-    LOG_ERROR ("PSA key generation failed: %d", status);
+    LOG_ERROR ("[PSA] key generation failed: %d", status);
 // ***DELETE***  return TeslaBLE_Status_E_ERROR_INTERNAL;
 }
 crypto_context_.initialised = true;
@@ -208,6 +208,7 @@ else
 }
 
 
+memset(output_buffer, 0, sizeof(output_buffer));
     int return_code = mbedtls_pk_write_key_pem(private_key_context_.get(), output_buffer, output_buffer_length);
     if (return_code == 0)
     {
@@ -216,7 +217,7 @@ else
     }
     else
     {
-      LOG_ERROR("Failed to write private key");
+      LOG_ERROR("[MBEDTLS] Failed to write private key");
       return TeslaBLE_Status_E_ERROR_INTERNAL;
     }
     *output_length = strlen((char *)output_buffer) + 1;
