@@ -20,7 +20,7 @@
 #include <mbedtls/gcm.h>
 #include <mbedtls/pk.h>
 #include <mbedtls/sha1.h>
-//#include <mbedtls/pem.h>
+#include <mbedtls/pem.h>
 #include <pb_decode.h>
 #include <pb_encode.h>
 #include <sstream>
