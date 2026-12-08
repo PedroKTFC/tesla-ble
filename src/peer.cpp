@@ -241,7 +241,7 @@ LOG_DEBUG("ECDH shared secret successfully established");
     mbedtls_ecp_keypair_free(&tesla_key);
 
 if ((shared_secret_olen == psa_shared_secret_length) &&
-  memcmp(shared_secret_sha1,
+  (memcmp(shared_secret_sha1,
          psa_shared_secret_sha1,
          shared_secret_olen) == 0))
 {
