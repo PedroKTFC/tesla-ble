@@ -60,7 +60,10 @@ namespace TeslaBLE
     {
       this->private_key_context_ = private_key_context;
     }
-
+void setPrivateKeyId (psa_key_id_t key_id)
+{
+  private_key_id_ = key_id;
+}
     // Existing complex operations
     int loadTeslaKey(
         const uint8_t *public_key_buffer,
@@ -127,6 +130,7 @@ namespace TeslaBLE
     std::shared_ptr<mbedtls_pk_context> private_key_context_;
     std::shared_ptr<mbedtls_ecdh_context> ecdh_context_;
     std::shared_ptr<mbedtls_ctr_drbg_context> drbg_context_;
+psa_key_id_t private_key_id_ = PSA_KEY_ID_NULL;
   };
 
 } // namespace TeslaBLE
