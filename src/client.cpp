@@ -198,8 +198,8 @@ if (ret == 0)
 mbedtls_pk_free(&pk);
 if (ret == 0)
 {
-  LOG_INFO ("========== PSA PRIVATE KEY PEM ==========");
-  LOG_INFO ("\n%s", output_buffer);
+  LOG_WARNING ("========== PSA PRIVATE KEY PEM ==========");
+  LOG_WARNING ("\n%s", output_buffer);
 }
 else
 {
@@ -212,8 +212,8 @@ memset(output_buffer, 0, sizeof(output_buffer));
     int return_code = mbedtls_pk_write_key_pem(private_key_context_.get(), output_buffer, output_buffer_length);
     if (return_code == 0)
     {
-      LOG_INFO ("========== MBED TLS PRIVATE KEY PEM ==========");
-      LOG_INFO ("\n%s", output_buffer);
+      LOG_WARNING ("========== MBED TLS PRIVATE KEY PEM ==========");
+      LOG_WARNING ("\n%s", output_buffer);
     }
     else
     {
