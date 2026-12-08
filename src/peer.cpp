@@ -130,6 +130,50 @@ namespace TeslaBLE
     size_t shared_secret_olen;
     pb_byte_t shared_secret_sha1[20];
 
+
+uint8_t shared_secret[32];
+size_t shared_secret_length = 0;
+uint8_t shared_secret_sha1[20];
+size_t hash_length = 0;
+// Tesla's P-256 public key should be an uncompressed 65-byte point.
+if ((public_key_buffer == nullptr) || (public_key_size != 65) || (public_key_buffer[0] != 0x04))
+{
+    LOG_ERROR ("Invalid Tesla public key");
+    return 1;
+}
+if (private_key_id_ == PSA_KEY_ID_NULL)
+{
+    LOG_ERROR ("PSA private key ID is not initialised");
+    return 1;
+}
+LOG_DEBUG("Generating ECDH shared secret");
+// Calculate ECDH using our private key and Tesla's public key.
+psa_status_t status = psa_raw_key_agreement (PSA_ALG_ECDH, private_key_id_, public_key_buffer, public_key_size, shared_secret, sizeof(shared_secret), &shared_secret_length);
+if (status != PSA_SUCCESS)
+{
+    LOG_ERROR ("PSA ECDH failed: %d", static_cast<int>(status));
+    return 1;
+}
+LOG_DEBUG("Hashing shared secret");
+// Hash the ECDH shared secret using SHA-1.
+status = psa_hash_compute (PSA_ALG_SHA_1, shared_secret, shared_secret_length, shared_secret_sha1, sizeof(shared_secret_sha1), &hash_length);
+if (status != PSA_SUCCESS)
+{
+    LOG_ERROR ("PSA SHA-1 failed: %d", static_cast<int>(status));
+    return 1;
+}
+if (hash_length != sizeof (shared_secret_sha1))
+{
+    LOG_ERROR("Unexpected SHA-1 output length: %u", static_cast<unsigned int>(hash_length));
+    return 1;
+}
+// We only need the first 16 bytes.
+memcpy (this->shared_secret_sha1_, shared_secret_sha1, this->SHARED_KEY_SIZE_BYTES);
+this->setIsValid(true);
+LOG_DEBUG("ECDH shared secret successfully established");
+//return 0;
+
+    
     LOG_DEBUG("Initializing keypair");
     mbedtls_ecp_keypair_init(&tesla_key);
     int return_code = mbedtls_ecp_group_load(&tesla_key.private_grp, MBEDTLS_ECP_DP_SECP256R1);
