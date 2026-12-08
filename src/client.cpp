@@ -20,7 +20,10 @@
 #include <mbedtls/gcm.h>
 #include <mbedtls/pk.h>
 #include <mbedtls/sha1.h>
+// **** NEEDED FOR PSA
+#include "mbedtls/asn1.h"
 #include <mbedtls/pem.h>
+// ****
 #include <pb_decode.h>
 #include <pb_encode.h>
 #include <sstream>
@@ -76,8 +79,7 @@ namespace TeslaBLE
 *  PSA does not process PEM structures so, to maintain backward compatibility with the original non-PSA implementation, we have to decode the PEM stored
 *  in NVS and extract the private scalar from the ASN.1 EC private-key structure in this helper. It also checks the curve OID is prime256v1 (P-256).
 */
-static bool extract_p256_private_key (
-                                      const unsigned char *pem_data,
+static bool extract_p256_private_key (const unsigned char *pem_data,
                                       std::array<uint8_t, 32> &private_key)
 {
     mbedtls_pem_context pem;
@@ -85,13 +87,20 @@ static bool extract_p256_private_key (
     int ret = mbedtls_pem_read_buffer (&pem, "-----BEGIN EC PRIVATE KEY-----", "-----END EC PRIVATE KEY-----", pem_data, nullptr, 0, nullptr);
     if (ret != 0)
     {
-        LOG_ERROR ("PEM decoding failed: -0x%04x", static_cast<unsigned int>(-ret));
-        mbedtls_pem_free (&pem);
-        return false;
+      LOG_ERROR ("PEM decoding failed: -0x%04x", static_cast<unsigned int>(-ret));
+      mbedtls_pem_free (&pem);
+      return false;
     }
-    unsigned char *p = pem.buf;
-    const unsigned char *end = pem.buf + pem.buflen;
-    size_t sequence_length = 0;
+    size_t der_length = 0;
+    const unsigned char *der = mbedtls_pem_get_buffer(&pem, &der_length);
+    if (der == nullptr)
+    {
+      LOG_ERROR("Failed to retrieve decoded PEM data");
+      mbedtls_pem_free(&pem);
+      return 1;
+    }
+    unsigned char *p = const_cast<unsigned char *>(der);
+    const unsigned char *end = der + der_length;    size_t sequence_length = 0;
     ret = mbedtls_asn1_get_tag (&p, end, &sequence_length, 0x30);
     if (ret != 0)
     {
@@ -134,13 +143,13 @@ static bool extract_p256_private_key (
       if (tag == 0xA0)
       {
         size_t params_length = 0;
-        ret = mbedtls_asn1_get_tag( &p, sequence_end, &params_length, 0xA0);
+        ret = mbedtls_asn1_get_tag (&p, sequence_end, &params_length, 0xA0);
         if ((ret != 0) || (p + params_length > sequence_end))
         {
           mbedtls_pem_free(&pem);
           return false;
         }
-        const unsigned char *params_end = p + params_length;
+        unsigned char *params_end = p + params_length;
         size_t oid_length = 0;
         ret = mbedtls_asn1_get_tag (&p, params_end, &oid_length, 0x06);
         if ((ret != 0) || (oid_length != sizeof (p256_oid)) || (memcmp (p, p256_oid, sizeof (p256_oid)) != 0))
