@@ -80,11 +80,21 @@ namespace TeslaBLE
 *  in NVS and extract the private scalar from the ASN.1 EC private-key structure in this helper. It also checks the curve OID is prime256v1 (P-256).
 */
 static bool extract_p256_private_key (const unsigned char *pem_data,
+                                      size_t pem_length,
                                       std::array<uint8_t, 32> &private_key)
 {
+    if ((pem_data == nullptr) || (pem_length == 0))
+    {
+        LOG_ERROR ("Invalid PEM input");
+        return false;
+    }
+    // Make a null-terminated copy for the PEM parser.
+    std::vector<unsigned char> pem_buffer(pem_length + 1, 0);
+    memcpy(pem_buffer.data(), pem_data, pem_length);
+    pem_buffer[pem_length] = '\0';
     mbedtls_pem_context pem;
     mbedtls_pem_init (&pem);
-    int ret = mbedtls_pem_read_buffer (&pem, "-----BEGIN EC PRIVATE KEY-----", "-----END EC PRIVATE KEY-----", pem_data, nullptr, 0, nullptr);
+    int ret = mbedtls_pem_read_buffer (&pem, "-----BEGIN EC PRIVATE KEY-----", "-----END EC PRIVATE KEY-----", pem_buffer.data(), nullptr, 0, nullptr);
     if (ret != 0)
     {
       LOG_ERROR ("PEM decoding failed: -0x%04x", static_cast<unsigned int>(-ret));
@@ -92,12 +102,12 @@ static bool extract_p256_private_key (const unsigned char *pem_data,
       return false;
     }
     size_t der_length = 0;
-    const unsigned char *der = mbedtls_pem_get_buffer(&pem, &der_length);
+    const unsigned char *der = mbedtls_pem_get_buffer (&pem, &der_length);
     if (der == nullptr)
     {
       LOG_ERROR("Failed to retrieve decoded PEM data");
-      mbedtls_pem_free(&pem);
-      return 1;
+      mbedtls_pem_free (&pem);
+      return false;
     }
     unsigned char *p = const_cast<unsigned char *>(der);
     const unsigned char *end = der + der_length;    size_t sequence_length = 0;
@@ -105,7 +115,7 @@ static bool extract_p256_private_key (const unsigned char *pem_data,
     if (ret != 0)
     {
       LOG_ERROR ("Invalid EC private key sequence");
-      mbedtls_pem_free(&pem);
+      mbedtls_pem_free (&pem);
       return false;
     }
     const unsigned char *sequence_end = p + sequence_length;
@@ -120,7 +130,7 @@ static bool extract_p256_private_key (const unsigned char *pem_data,
     if ((ret != 0) || (version != 1))
     {
       LOG_ERROR ("Invalid EC private key version");
-      mbedtls_pem_free(&pem);
+      mbedtls_pem_free (&pem);
       return false;
     }
     // Extract the privateKey OCTET STRING.
@@ -287,7 +297,7 @@ psa_reset_key_attributes(&attributes);
 // PSA should already have been initialised once using psa_crypto_init().
 // Decode the existing PEM private key.
 std::array<uint8_t, 32> private_key;
-if (!extract_p256_private_key (private_key_buffer, private_key))
+if (!extract_p256_private_key (private_key_buffer, private_key_length, private_key))
 {
   return TeslaBLE_Status_E_ERROR_INTERNAL;
 }
@@ -337,11 +347,11 @@ if (ret == 0)
 else
 {
   LOG_ERROR("Failed to write private key: -0x%04x", (unsigned int)-ret);
-  return TeslaBLE_Status_E_ERROR_INTERNAL;
+//  return TeslaBLE_Status_E_ERROR_INTERNAL;
 }
 
 
-memset(output_buffer, 0, sizeof(output_buffer));
+memset(output_buffer, 0, output_buffer_length);
     int return_code = mbedtls_pk_write_key_pem(private_key_context_.get(), output_buffer, output_buffer_length);
     if (return_code == 0)
     {
@@ -380,25 +390,27 @@ memset(output_buffer, 0, sizeof(output_buffer));
       LOG_ERROR("Last error was: -0x%04x", (unsigned int)-return_code);
       return TeslaBLE_Status_E_ERROR_INTERNAL;
     }
-    return this->GenerateKeyId();
 
 
 if ((!crypto_context_.initialised) || (crypto_context_.private_key == PSA_KEY_ID_NULL))
 {
   LOG_ERROR ("PSA private key is not initialised");
-  return TeslaBLE_Status_E_ERROR_INTERNAL;
+//  return TeslaBLE_Status_E_ERROR_INTERNAL;
 }
 psa_status_t status = psa_export_public_key(crypto_context_.private_key, this->public_key_, sizeof(this->public_key_), &this->public_key_size_);
 if (status != PSA_SUCCESS)
 {
   LOG_ERROR("PSA public key export failed: %d", (int)status);
-  return TeslaBLE_Status_E_ERROR_INTERNAL;
+//  return TeslaBLE_Status_E_ERROR_INTERNAL;
 }
 if (this->public_key_size_ != 65)
 {
   LOG_ERROR("Unexpected public key size: %u", (unsigned int)this->public_key_size_);
-  return TeslaBLE_Status_E_ERROR_INTERNAL;
+//  return TeslaBLE_Status_E_ERROR_INTERNAL;
 }
+
+    
+    return this->GenerateKeyId();
 
 //return this->GenerateKeyId();
 
@@ -417,12 +429,20 @@ if (this->public_key_size_ != 65)
 
 
 size_t hash_length = 0;
-psa_status_t status = psa_hash_compute (PSA_ALG_SHA_1, this->public_key_, this->public_key_size_, buffer, sizeof(buffer), &hash_length);
+pb_byte_t psa_hash[20];
+psa_status_t status = psa_hash_compute (PSA_ALG_SHA_1, this->public_key_, this->public_key_size_, psa_hash, sizeof(psa_hash), &hash_length);
+//psa_status_t status = psa_hash_compute (PSA_ALG_SHA_1, this->public_key_, this->public_key_size_, buffer, sizeof(buffer), &hash_length);
 if ((status != PSA_SUCCESS) || (hash_length != sizeof(buffer)))
 {
     LOG_ERROR ("PSA SHA1 KeyId hash error: %d", (int)status);
+//    return TeslaBLE_Status_E_ERROR_INTERNAL;
+}
+if (memcmp(buffer, psa_hash, sizeof(buffer)) != 0)
+{
+    LOG_ERROR ("Key ID SHA-1 comparison: MISMATCH");
     return TeslaBLE_Status_E_ERROR_INTERNAL;
 }
+LOG_WARNING ("Key ID SHA-1 comparison: MATCH");
 
 
     // we only need the first 4 bytes
