@@ -240,17 +240,28 @@ LOG_DEBUG("ECDH shared secret successfully established");
     this->setIsValid(true);
     mbedtls_ecp_keypair_free(&tesla_key);
 
+// Compare raw ECDH shared secrets.
 if ((shared_secret_olen == psa_shared_secret_length) &&
-  (memcmp(shared_secret_sha1,
-         psa_shared_secret_sha1,
-         shared_secret_olen) == 0))
+    (memcmp(shared_secret, psa_shared_secret, shared_secret_olen) == 0))
 {
-    LOG_WARNING ("ECDH COMPARISON: MATCH");
+    LOG_WARNING("ECDH shared secret comparison: MATCH");
 }
 else
 {
-    LOG_WARNING ("ECDH COMPARISON: MISMATCH");
+    LOG_ERROR("ECDH shared secret comparison: MISMATCH");
 }
+// Compare SHA-1 hashes.
+if (memcmp(shared_secret_sha1,
+           psa_shared_secret_sha1,
+           sizeof(shared_secret_sha1)) == 0)
+{
+    LOG_WARNING("SHA-1 comparison: MATCH");
+}
+else
+{
+    LOG_ERROR("SHA-1 comparison: MISMATCH");
+}
+    
     return 0;
   }
 
