@@ -78,8 +78,7 @@ namespace TeslaBLE
 */
 static bool extract_p256_private_key (
                                       const unsigned char *pem_data,
-                                      std::array<uint8_t,
-                                      32> &private_key)
+                                      std::array<uint8_t, 32> &private_key)
 {
     mbedtls_pem_context pem;
     mbedtls_pem_init (&pem);
@@ -275,6 +274,35 @@ psa_reset_key_attributes(&attributes);
     session_vcsec_->setPrivateKeyContext(private_key_context_);
     session_infotainment_->setPrivateKeyContext(private_key_context_);
 
+
+// PSA should already have been initialised once using psa_crypto_init().
+// Decode the existing PEM private key.
+std::array<uint8_t, 32> private_key;
+if (!extract_p256_private_key (private_key_buffer, private_key))
+{
+  return TeslaBLE_Status_E_ERROR_INTERNAL;
+}
+// Configure the PSA key attributes.
+psa_key_attributes_t attributes = PSA_KEY_ATTRIBUTES_INIT;
+psa_set_key_type (&attributes, PSA_KEY_TYPE_ECC_KEY_PAIR(PSA_ECC_FAMILY_SECP_R1));
+psa_set_key_bits (&attributes, 256);
+psa_set_key_usage_flags (&attributes, PSA_KEY_USAGE_DERIVE);
+psa_set_key_algorithm (&attributes, PSA_ALG_ECDH);
+// Import the existing private key into PSA.
+psa_status_t status = psa_import_key (&attributes, private_key.data(), private_key.size(), &crypto_context_.private_key);
+psa_reset_key_attributes (&attributes);
+if (status != PSA_SUCCESS)
+{
+  LOG_ERROR ("PSA private key import failed: %d", status);
+  return TeslaBLE_Status_E_ERROR_INTERNAL;
+}
+crypto_context_.initialised = true;
+// Give both Tesla sessions access to the same identity key.
+session_vcsec_->setPrivateKeyId (crypto_context_.private_key);
+session_infotainment_->setPrivateKeyId (crypto_context_.private_key);
+//return this->generatePublicKey();
+
+    
     return this->generatePublicKey();
   }
 
