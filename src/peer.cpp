@@ -1,20 +1,12 @@
 // https://github.com/platformio/platform-espressif32/issues/957
 // specifically set when compiling with ESP-IDF
-#ifdef ESP_PLATFORM
-#define MBEDTLS_CONFIG_FILE "mbedtls/esp_config.h"
-#endif
 
 #include <chrono>
 #include <pb.h>
 #include <inttypes.h>
-#include <mbedtls/ctr_drbg.h>
-#include <mbedtls/ecdh.h>
-#include <mbedtls/entropy.h>
-#include <mbedtls/error.h>
+#include "psa/crypto.h"
 #include <mbedtls/gcm.h>
-#include <mbedtls/pk.h>
-#include <mbedtls/sha1.h>
-
+#include <mbedtls/sha256.h>
 #include "signatures.pb.h"
 #include "peer.h"
 #include "errors.h"
@@ -23,50 +15,27 @@ namespace TeslaBLE
 {
   bool Peer::isInitialized() const
   {
-    if (this->private_key_context_ == nullptr)
-    {
-      LOG_ERROR("Private key context is null");
-      return false;
-    }
-
-    if (this->ecdh_context_ == nullptr)
-    {
-      LOG_ERROR("ECDH context is null");
-      return false;
-    }
-
-    if (this->drbg_context_ == nullptr)
-    {
-      LOG_ERROR("DRBG context is null");
-      return false;
-    }
-
     if (!this->isPrivateKeyInitialized())
     {
       LOG_ERROR("Private key is not initialized");
       return false;
     }
-
     if (!this->isValid())
     {
       LOG_ERROR("Session is not valid");
       return false;
     }
-
     if (!this->hasValidEpoch())
     {
       LOG_ERROR("Peer has invalid epoch");
       return false;
     }
-
     return true;
   }
-
   bool Peer::isPrivateKeyInitialized() const
   {
-    return private_key_context_ && mbedtls_pk_can_do(private_key_context_.get(), MBEDTLS_PK_ECKEY);
+    return (private_key_id_ != PSA_KEY_ID_NULL);
   }
-
   bool Peer::hasValidEpoch() const
   {
     // make sure epoch is not all zeros
@@ -80,34 +49,44 @@ namespace TeslaBLE
     LOG_ERROR("Epoch is empty");
     return false;
   }
-
   void Peer::setCounter(const uint32_t counter)
   {
     this->counter_ = counter;
   }
-
   void Peer::incrementCounter()
   {
     this->counter_++;
   }
-
   int Peer::setEpoch(const pb_byte_t *epoch)
   {
     memcpy(this->epoch_, epoch, 16);
     return 0;
   }
-
   const pb_byte_t *Peer::getEpoch() const
   {
     return this->epoch_;
   }
-
   uint32_t Peer::generateExpiresAt(int seconds) const
   {
     uint32_t expiresAt = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now() + std::chrono::seconds(seconds)) - this->time_zero_;
     return expiresAt;
   }
-
+/* Replacement when psa working
+  int Peer::generateNonce(pb_byte_t *nonce) const
+  {
+    if (nonce == nullptr)
+    {
+      return -1;
+    }
+    psa_status_t status = psa_generate_random(nonce, 12);
+    if (status != PSA_SUCCESS)
+    {
+      LOG_ERROR ("PSA random generation failed: %d", static_cast<int>(status));
+      return -1;
+    }
+    return 0;
+  }
+*/
   void Peer::generateNonce(pb_byte_t *nonce) const
   {
     // random 12 bytes using rand()
@@ -116,155 +95,55 @@ namespace TeslaBLE
       nonce[i] = rand() % 256;
     }
   }
-
   void Peer::setTimeZero(const uint32_t time_zero)
   {
     this->time_zero_ = time_zero;
   }
-
   int Peer::loadTeslaKey(const uint8_t *public_key_buffer,
                          size_t public_key_size)
   {
-    mbedtls_ecp_keypair tesla_key;
-    pb_byte_t shared_secret[MBEDTLS_ECP_MAX_BYTES];
-    size_t shared_secret_olen;
-    pb_byte_t shared_secret_sha1[20];
-
-
-uint8_t psa_shared_secret[32];
-size_t psa_shared_secret_length = 0;
-uint8_t psa_shared_secret_sha1[20];
-size_t hash_length = 0;
-// Tesla's P-256 public key should be an uncompressed 65-byte point.
-if ((public_key_buffer == nullptr) || (public_key_size != 65) || (public_key_buffer[0] != 0x04))
-{
-    LOG_ERROR ("Invalid Tesla public key");
-    return 1;
-}
-if (private_key_id_ == PSA_KEY_ID_NULL)
-{
-    LOG_ERROR ("PSA private key ID is not initialised");
-    return 1;
-}
-LOG_DEBUG("Generating ECDH shared secret");
-// Calculate ECDH using our private key and Tesla's public key.
-psa_status_t status = psa_raw_key_agreement (PSA_ALG_ECDH, private_key_id_, public_key_buffer, public_key_size, psa_shared_secret, sizeof(psa_shared_secret), &psa_shared_secret_length);
-if (status != PSA_SUCCESS)
-{
-    LOG_ERROR ("PSA ECDH failed: %d", static_cast<int>(status));
-    return 1;
-}
-LOG_DEBUG("Hashing shared secret");
-// Hash the ECDH shared secret using SHA-1.
-status = psa_hash_compute (PSA_ALG_SHA_1, psa_shared_secret, psa_shared_secret_length, psa_shared_secret_sha1, sizeof(psa_shared_secret_sha1), &hash_length);
-if (status != PSA_SUCCESS)
-{
-    LOG_ERROR ("PSA SHA-1 failed: %d", static_cast<int>(status));
-    return 1;
-}
-if (hash_length != sizeof (psa_shared_secret_sha1))
-{
-    LOG_ERROR("Unexpected SHA-1 output length: %u", static_cast<unsigned int>(hash_length));
-    return 1;
-}
-// We only need the first 16 bytes.
-//memcpy (this->shared_secret_sha1_, psa_shared_secret_sha1, this->SHARED_KEY_SIZE_BYTES);
-//this->setIsValid(true);
-LOG_DEBUG("ECDH shared secret successfully established");
-//return 0;
-
-    
-    LOG_DEBUG("Initializing keypair");
-    mbedtls_ecp_keypair_init(&tesla_key);
-    int return_code = mbedtls_ecp_group_load(&tesla_key.private_grp, MBEDTLS_ECP_DP_SECP256R1);
-    if (return_code != 0)
+    uint8_t psa_shared_secret[32];
+    size_t psa_shared_secret_length = 0;
+    uint8_t psa_shared_secret_sha1[20];
+    size_t hash_length = 0;
+    // Tesla's P-256 public key should be an uncompressed 65-byte point.
+    if ((public_key_buffer == nullptr) || (public_key_size != 65) || (public_key_buffer[0] != 0x04))
     {
-      LOG_ERROR("Group load error: -0x%04x", (unsigned int)-return_code);
+      LOG_ERROR ("Invalid Tesla public key");
       return 1;
     }
-
-    LOG_DEBUG("Reading public key");
-    return_code = mbedtls_ecp_point_read_binary(&tesla_key.private_grp, &tesla_key.private_Q,
-                                                public_key_buffer, public_key_size);
-    if (return_code != 0)
+    if (private_key_id_ == PSA_KEY_ID_NULL)
     {
-      LOG_ERROR("Point read error: -0x%04x", (unsigned int)-return_code);
+      LOG_ERROR ("PSA private key ID is not initialised");
       return 1;
     }
-
-    LOG_DEBUG("Initializing ECDH context");
-    mbedtls_ecdh_init(this->ecdh_context_.get());
-
-    LOG_DEBUG("Generating keypair");
-    return_code = mbedtls_ecdh_get_params(
-        this->ecdh_context_.get(), mbedtls_pk_ec(*this->private_key_context_),
-        MBEDTLS_ECDH_OURS);
-    if (return_code != 0)
+    LOG_DEBUG("Generating ECDH shared secret");
+    // Calculate ECDH using our private key and Tesla's public key.
+    psa_status_t status = psa_raw_key_agreement (PSA_ALG_ECDH, private_key_id_, public_key_buffer, public_key_size, psa_shared_secret, sizeof(psa_shared_secret), &psa_shared_secret_length);
+    if (status != PSA_SUCCESS)
     {
-      LOG_ERROR("ECDH Get Params (private) error: -0x%04x", (unsigned int)-return_code);
+      LOG_ERROR ("PSA ECDH failed: %d", static_cast<int>(status));
       return 1;
     }
-
-    LOG_DEBUG("Generating shared secret");
-    return_code = mbedtls_ecdh_get_params(
-        this->ecdh_context_.get(), &tesla_key, MBEDTLS_ECDH_THEIRS);
-    if (return_code != 0)
+    LOG_DEBUG("Hashing shared secret");
+    // Hash the ECDH shared secret using SHA-1.
+    status = psa_hash_compute (PSA_ALG_SHA_1, psa_shared_secret, psa_shared_secret_length, psa_shared_secret_sha1, sizeof(psa_shared_secret_sha1), &hash_length);
+    if (status != PSA_SUCCESS)
     {
-      LOG_ERROR("ECDH Get Params (tesla) error: -0x%04x", (unsigned int)-return_code);
+      LOG_ERROR ("PSA SHA-1 failed: %d", static_cast<int>(status));
       return 1;
     }
-
-    // pb_byte_t temp_shared_secret[MBEDTLS_ECP_MAX_BYTES];
-    // size_t temp_shared_secret_length = 0;
-    return_code =
-        mbedtls_ecdh_calc_secret(this->ecdh_context_.get(), &shared_secret_olen,
-                                 shared_secret, sizeof(shared_secret),
-                                 mbedtls_ctr_drbg_random, this->drbg_context_.get());
-
-    if (return_code != 0)
+    if (hash_length != sizeof (psa_shared_secret_sha1))
     {
-      LOG_ERROR("ECDH calc secret error: -0x%04x", (unsigned int)-return_code);
+      LOG_ERROR("Unexpected SHA-1 output length: %u", static_cast<unsigned int>(hash_length));
       return 1;
     }
-
-    // Now hash the shared secret
-    // printf("shared_secret_olen: %u\n", shared_secret_olen);
-    return_code = mbedtls_sha1(shared_secret, shared_secret_olen, shared_secret_sha1);
-    if (return_code != 0)
-    {
-      LOG_ERROR("SHA 1 error: -0x%04x", (unsigned int)-return_code);
-      return 1;
-    }
-
-    memcpy(this->shared_secret_sha1_, shared_secret_sha1, this->SHARED_KEY_SIZE_BYTES); // we only need the first 16 bytes
+    // The Tesla protocol uses the first 16 bytes of the SHA-1 hash.
+    memcpy (this->shared_secret_sha1_, psa_shared_secret_sha1, this->SHARED_KEY_SIZE_BYTES);
     this->setIsValid(true);
-    mbedtls_ecp_keypair_free(&tesla_key);
-
-// Compare raw ECDH shared secrets.
-if ((shared_secret_olen == psa_shared_secret_length) &&
-    (memcmp(shared_secret, psa_shared_secret, shared_secret_olen) == 0))
-{
-    LOG_WARNING("ECDH shared secret comparison: MATCH");
-}
-else
-{
-    LOG_ERROR("ECDH shared secret comparison: MISMATCH");
-}
-// Compare SHA-1 hashes.
-if (memcmp(shared_secret_sha1,
-           psa_shared_secret_sha1,
-           sizeof(shared_secret_sha1)) == 0)
-{
-    LOG_WARNING("SHA-1 comparison: MATCH");
-}
-else
-{
-    LOG_ERROR("SHA-1 comparison: MISMATCH");
-}
-    
+    LOG_DEBUG("ECDH shared secret successfully established");
     return 0;
   }
-
   int Peer::updateSession(Signatures_SessionInfo *session_info)
   {
     std::lock_guard<std::mutex> guard(this->update_mutex_);
