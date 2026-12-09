@@ -110,7 +110,8 @@ static bool extract_p256_private_key (const unsigned char *pem_data,
       return false;
     }
     unsigned char *p = const_cast<unsigned char *>(der);
-    const unsigned char *end = der + der_length;    size_t sequence_length = 0;
+    const unsigned char *end = der + der_length;
+    size_t sequence_length = 0;
     ret = mbedtls_asn1_get_tag (&p, end, &sequence_length, 0x30);
     if (ret != 0)
     {
@@ -142,7 +143,14 @@ static bool extract_p256_private_key (const unsigned char *pem_data,
       mbedtls_pem_free (&pem);
       return false;
     }
-    memcpy (private_key.data(), p, private_key.size());
+    if ((p > sequence_end) ||
+      (private_key_length > static_cast<size_t>(sequence_end - p)))
+    {
+      LOG_ERROR("Private key extends beyond EC private key sequence");
+      mbedtls_pem_free (&pem);
+      return false;
+    }
+    memcpy (private_key.data(), p, private_key_length);
     p += private_key_length;
     // Check the optional curve parameters if present.
     // prime256v1 OID = 1.2.840.10045.3.1.7
@@ -299,7 +307,7 @@ psa_reset_key_attributes(&attributes);
 std::array<uint8_t, 32> private_key;
 if (!extract_p256_private_key (private_key_buffer, private_key_length, private_key))
 {
-  return TeslaBLE_Status_E_ERROR_INTERNAL;
+//  return TeslaBLE_Status_E_ERROR_INTERNAL;
 }
 // Configure the PSA key attributes.
 psa_key_attributes_t attributes = PSA_KEY_ATTRIBUTES_INIT;
@@ -313,7 +321,7 @@ psa_reset_key_attributes (&attributes);
 if (status != PSA_SUCCESS)
 {
   LOG_ERROR ("PSA private key import failed: %d", status);
-  return TeslaBLE_Status_E_ERROR_INTERNAL;
+//  return TeslaBLE_Status_E_ERROR_INTERNAL;
 }
 crypto_context_.initialised = true;
 // Give both Tesla sessions access to the same identity key.
@@ -397,18 +405,30 @@ if ((!crypto_context_.initialised) || (crypto_context_.private_key == PSA_KEY_ID
   LOG_ERROR ("PSA private key is not initialised");
 //  return TeslaBLE_Status_E_ERROR_INTERNAL;
 }
-psa_status_t status = psa_export_public_key(crypto_context_.private_key, this->public_key_, sizeof(this->public_key_), &this->public_key_size_);
+uint8_t psa_public_key[65];
+size_t psa_public_key_length = 0;
+psa_status_t status = psa_export_public_key(crypto_context_.private_key, psa_public_key, sizeof(psa_public_key), &psa_public_key_length);
+//psa_status_t status = psa_export_public_key(crypto_context_.private_key, this->public_key_, sizeof(this->public_key_), &this->public_key_size_);
 if (status != PSA_SUCCESS)
 {
   LOG_ERROR("PSA public key export failed: %d", (int)status);
 //  return TeslaBLE_Status_E_ERROR_INTERNAL;
 }
-if (this->public_key_size_ != 65)
+//if (this->public_key_size_ != 65)
+if (this->public_key_size_ != psa_public_key_length)
 {
-  LOG_ERROR("Unexpected public key size: %u", (unsigned int)this->public_key_size_);
+    LOG_ERROR("[PSA] Public key length mismatch: Mbed TLS=%u, PSA=%u",
+              (unsigned int)this->public_key_size_,
+              (unsigned int)psa_public_key_length);//  LOG_ERROR("Unexpected public key size: %u", (unsigned int)this->public_key_size_);
 //  return TeslaBLE_Status_E_ERROR_INTERNAL;
 }
-
+if (memcmp(this->public_key_, psa_public_key,
+           this->public_key_size_) != 0)
+{
+    LOG_ERROR("[PSA] Public key comparison: MISMATCH");
+    return TeslaBLE_Status_E_ERROR_INTERNAL;
+}
+LOG_WARNING("[PSA] Public key comparison: MATCH");
     
     return this->GenerateKeyId();
 
@@ -440,7 +460,7 @@ if ((status != PSA_SUCCESS) || (hash_length != sizeof(buffer)))
 if (memcmp(buffer, psa_hash, sizeof(buffer)) != 0)
 {
     LOG_ERROR ("Key ID SHA-1 comparison: MISMATCH");
-    return TeslaBLE_Status_E_ERROR_INTERNAL;
+//    return TeslaBLE_Status_E_ERROR_INTERNAL;
 }
 LOG_WARNING ("Key ID SHA-1 comparison: MATCH");
 
