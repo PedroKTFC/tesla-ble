@@ -5,8 +5,6 @@
 #include <pb.h>
 #include <inttypes.h>
 #include "psa/crypto.h"
-#include <mbedtls/gcm.h>
-#include <mbedtls/sha256.h>
 #include "signatures.pb.h"
 #include "peer.h"
 #include "errors.h"
