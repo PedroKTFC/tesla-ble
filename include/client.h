@@ -200,7 +200,6 @@ namespace TeslaBLE
     };
     CryptoContext crypto_context_;
     unsigned char public_key_id_[4];
-    unsigned char public_key_[MBEDTLS_ECP_MAX_BYTES];
     static constexpr size_t PUBLIC_KEY_SIZE = 65;
     uint8_t public_key_[PUBLIC_KEY_SIZE];
     size_t public_key_size_ = 0;
