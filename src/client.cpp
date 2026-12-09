@@ -83,7 +83,8 @@ static bool extract_p256_private_key (const unsigned char *pem_data,
     pem_buffer[pem_length] = '\0';
     mbedtls_pem_context pem;
     mbedtls_pem_init (&pem);
-    int ret = mbedtls_pem_read_buffer (&pem, "-----BEGIN EC PRIVATE KEY-----", "-----END EC PRIVATE KEY-----", pem_buffer.data(), nullptr, 0, nullptr);
+    size_t use_length = 0;
+    int ret = mbedtls_pem_read_buffer (&pem, "-----BEGIN EC PRIVATE KEY-----", "-----END EC PRIVATE KEY-----", pem_buffer.data(), nullptr, 0, &use_length);
     if (ret != 0)
     {
       LOG_ERROR ("PEM decoding failed: -0x%04x", static_cast<unsigned int>(-ret));
