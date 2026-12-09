@@ -284,6 +284,8 @@ static bool extract_p256_private_key (const unsigned char *pem_data,
       return TeslaBLE_Status_E_ERROR_INTERNAL;
     }
     *output_length = strlen((char *)output_buffer) + 1;
+LOG_ERROR("Private key PEM:\n%s",
+          reinterpret_cast<const char *>(output_buffer));
     return TeslaBLE_Status_E_OK;
   }
   int Client::getPublicKey(pb_byte_t *output_buffer, size_t output_buffer_length)
