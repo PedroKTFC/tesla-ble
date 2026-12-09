@@ -99,6 +99,19 @@ namespace TeslaBLE
   {
     this->time_zero_ = time_zero;
   }
+  static psa_status_t import_shared_aes_key (
+                                             const uint8_t *key,
+                                             psa_key_id_t  *key_id)
+  {
+    psa_key_attributes_t attributes = PSA_KEY_ATTRIBUTES_INIT;
+    psa_set_key_type(&attributes, PSA_KEY_TYPE_AES);
+    psa_set_key_bits(&attributes, 128);
+    psa_set_key_usage_flags(&attributes, PSA_KEY_USAGE_ENCRYPT | PSA_KEY_USAGE_DECRYPT);
+    psa_set_key_algorithm(&attributes, PSA_ALG_GCM);
+    psa_status_t status = psa_import_key (&attributes, key, 16, key_id);
+    psa_reset_key_attributes (&attributes);
+    return status;
+  }
   int Peer::loadTeslaKey(const uint8_t *public_key_buffer,
                          size_t public_key_size)
   {
@@ -302,93 +315,69 @@ namespace TeslaBLE
 
     return 0;
   }
-
-  int Peer::DecryptResponse(
-      const pb_byte_t* input_buffer,
-      size_t input_length,
-      const pb_byte_t* nonce,
-      pb_byte_t* tag,
-      const pb_byte_t* request_hash,
-      size_t request_hash_length,
-      uint32_t flags,
-      uint32_t fault,
-      pb_byte_t* output_buffer,
-      size_t output_buffer_length,
-      size_t* output_length) const
+  int Peer::DecryptResponse (
+                             const pb_byte_t* input_buffer,
+                             size_t           input_length,
+                             const pb_byte_t* nonce,
+                             pb_byte_t*       tag,
+                             const pb_byte_t* request_hash,
+                             size_t           request_hash_length,
+                             uint32_t         flags,
+                             uint32_t         fault,
+                             pb_byte_t*       output_buffer,
+                             size_t           output_buffer_length,
+                             size_t*          output_length) const
   {
-    if (!isPrivateKeyInitialized()) {
-      LOG_ERROR("[DecryptResponse] Private key not initialized");
+    if (!isPrivateKeyInitialized())
+    {
+      LOG_ERROR ("[DecryptResponse] Private key not initialized");
       return TeslaBLE_Status_E_ERROR_PRIVATE_KEY_NOT_INITIALIZED;
     }
-
-    mbedtls_gcm_context aes_context;
-    mbedtls_gcm_init(&aes_context);
-
-    // Set up AES-GCM with the shared key
-    int return_code = mbedtls_gcm_setkey(&aes_context, MBEDTLS_CIPHER_ID_AES,
-                                        this->shared_secret_sha1_, 128);
-    if (return_code != 0) {
-      LOG_ERROR("[DecryptResponse] GCM set key error: -0x%04x", (unsigned int)-return_code);
-      return TeslaBLE_Status_E_ERROR_DECRYPT;
-    }
-
     // Construct AD buffer for response
     pb_byte_t ad_buffer[256];
     size_t ad_length;
-    return_code = ConstructADBuffer(
-        Signatures_SignatureType_SIGNATURE_TYPE_AES_GCM_RESPONSE,
-        this->vin_.c_str(),
-        0,  // expires_at not used for responses
-        ad_buffer,
-        &ad_length,
-        flags,
-        request_hash,
-        request_hash_length,
-        fault);
-
-    if (return_code != 0) {
+    int return_code = ConstructADBuffer (Signatures_SignatureType_SIGNATURE_TYPE_AES_GCM_RESPONSE, this->vin_.c_str(), 0, ad_buffer, &ad_length, flags, request_hash, request_hash_length, fault);
+    if (return_code != 0)
+    {
       LOG_ERROR("[DecryptResponse] Failed to construct AD buffer");
       return return_code;
     }
-
     // Hash the AD buffer
-    unsigned char ad_hash[32];
-    return_code = mbedtls_sha256(ad_buffer, ad_length, ad_hash, 0);
-    if (return_code != 0) {
-      LOG_ERROR("[DecryptResponse] AD metadata SHA256 hash error: -0x%04x", (unsigned int)-return_code);
+    uint8_t ad_hash[32];
+    size_t hash_length = 0;
+//    psa_status_t status = psa_hash_compute (PSA_ALG_SHA_256, ad_buffer, ad_length, ad_hash, sizeof(ad_hash), &hash_length);
+int return_code = mbedtls_sha256(ad_buffer, ad_length, ad_hash, 0);
+if (return_code != 0)
+{
+  LOG_ERROR ("[DecryptResponse] SHA256 failed: -0x%04x", (unsigned int)-return_code);
+  return TeslaBLE_Status_E_ERROR_DECRYPT;
+}
+//    if ((status != PSA_SUCCESS) || (hash_length != sizeof(ad_hash)))
+//    {
+//      LOG_ERROR ("[DecryptResponse] SHA256 failed: %d", (int) status);
+//      return TeslaBLE_Status_E_ERROR_DECRYPT;
+//    }
+    // Import the shared AES key.
+psa_status_t    psa_key_id_t aes_key = PSA_KEY_ID_NULL;
+    status = import_shared_aes_key (this->shared_secret_sha1_, &aes_key);
+    if (status != PSA_SUCCESS)
+    {
+      LOG_ERROR ("[DecryptResponse] AES key import failed: %d", (int) status);
       return TeslaBLE_Status_E_ERROR_DECRYPT;
     }
-
-    // Start decryption
-    return_code = mbedtls_gcm_starts(&aes_context, MBEDTLS_GCM_DECRYPT,
-                                    nonce, 12);  // nonce is always 12 bytes
-    if (return_code != 0) {
-      LOG_ERROR("[DecryptResponse] GCM start error: -0x%04x", (unsigned int)-return_code);
+    // PSA expects ciphertext followed by the authentication tag.
+    std::vector<uint8_t> ciphertext(input_length + 16);
+    memcpy (ciphertext.data(), input_buffer, input_length);
+    memcpy (ciphertext.data() + input_length, tag, 16);
+    size_t decrypted_length = 0;
+    status = psa_aead_decrypt (aes_key, PSA_ALG_GCM, nonce, 12, ad_hash, sizeof(ad_hash), ciphertext.data(), ciphertext.size(), output_buffer, output_buffer_length, &decrypted_length);
+    psa_destroy_key(aes_key);
+    if (status != PSA_SUCCESS)
+    {
+      LOG_ERROR ("[DecryptResponse] AES-GCM decryption failed: %d", (int) status);
       return TeslaBLE_Status_E_ERROR_DECRYPT;
     }
-
-    // Set AD hash as AAD
-    mbedtls_gcm_update_ad(&aes_context, ad_hash, sizeof(ad_hash));
-
-    // Decrypt the message
-    return_code = mbedtls_gcm_update(&aes_context, input_buffer, input_length,
-                                    output_buffer, output_buffer_length, output_length);
-    if (return_code != 0) {
-      LOG_ERROR("[DecryptResponse] Decryption error in gcm_update: -0x%04x", (unsigned int)-return_code);
-      return TeslaBLE_Status_E_ERROR_DECRYPT;
-    }
-
-    // Finalize and verify the tag
-    size_t finish_length = 0;
-    pb_byte_t finish_buffer[16];
-    return_code = mbedtls_gcm_finish(&aes_context, finish_buffer, sizeof(finish_buffer),
-                                    &finish_length, tag, 16);  // tag is always 16 bytes
-    if (return_code != 0) {
-      LOG_ERROR("[DecryptResponse] Authentication failed in gcm_finish: -0x%04x", (unsigned int)-return_code);
-      return TeslaBLE_Status_E_ERROR_DECRYPT;
-    }
-
-    mbedtls_gcm_free(&aes_context);
+    *output_length = decrypted_length;
     return 0;
   }
 
@@ -410,110 +399,59 @@ namespace TeslaBLE
     return true;
   }
 
-  int Peer::Encrypt(const pb_byte_t *input_buffer, size_t input_buffer_length,
-                    pb_byte_t *output_buffer, size_t output_buffer_length,
-                    size_t *output_length, pb_byte_t *signature_buffer,
-                    pb_byte_t *ad_buffer, size_t ad_buffer_length, pb_byte_t nonce[12]) const
+  int Peer::Encrypt (const pb_byte_t *input_buffer,
+                     size_t           input_buffer_length,
+                     pb_byte_t       *output_buffer,
+                     size_t           output_buffer_length,
+                     size_t          *output_length,
+                     pb_byte_t       *signature_buffer,
+                     pb_byte_t       *ad_buffer,
+                     size_t           ad_buffer_length,
+                     pb_byte_t        nonce[12]) const
   {
     if (!isPrivateKeyInitialized())
     {
-      LOG_ERROR("[Encrypt] Private key is not initialized");
+      LOG_ERROR ("[Encrypt] Private key is not initialized");
       return TeslaBLE_Status_E_ERROR_PRIVATE_KEY_NOT_INITIALIZED;
     }
-
-    mbedtls_gcm_context aes_context;
-    mbedtls_gcm_init(&aes_context);
-
-    size_t shared_secret_size = this->SHARED_KEY_SIZE_BYTES;
-
-    if (shared_secret_size != this->SHARED_KEY_SIZE_BYTES)
+    if ((output_buffer_length < input_buffer_length) || (output_length == nullptr))
     {
-      LOG_ERROR("[Encrypt] Shared secret SHA1 is not 16 bytes (actual size = %u)", shared_secret_size);
+      LOG_ERROR ("[Encrypt] Invalid output buffer");
       return TeslaBLE_Status_E_ERROR_ENCRYPT;
     }
-
-    // Use 128-bit key as specified in the protocol
-    int return_code = mbedtls_gcm_setkey(&aes_context, MBEDTLS_CIPHER_ID_AES, this->shared_secret_sha1_, 128);
-    if (return_code != 0)
+    // Hash the AD buffer.
+    uint8_t ad_hash[32];
+    size_t hash_length = 0;
+    psa_status_t status = psa_hash_compute (PSA_ALG_SHA_256, ad_buffer, ad_buffer_length, ad_hash, sizeof(ad_hash), &hash_length);
+    if ((status != PSA_SUCCESS) || (hash_length != sizeof(ad_hash)))
     {
-      LOG_ERROR("[Encrypt] GCM set key error: -0x%04x", (unsigned int)-return_code);
+      LOG_ERROR ("[Encrypt] SHA256 failed: %d", (int) status);
       return TeslaBLE_Status_E_ERROR_ENCRYPT;
     }
-
-    // Generate a new nonce for each encryption
+    // Import the shared AES key.
+    psa_key_id_t aes_key = PSA_KEY_ID_NULL;
+    status = import_shared_aes_key (this->shared_secret_sha1_, &aes_key);
+    if (status != PSA_SUCCESS)
+    {
+      LOG_ERROR ("[Encrypt] AES key import failed: %d", (int) status);
+      return TeslaBLE_Status_E_ERROR_ENCRYPT;
+    }
+    // Generate a new nonce.
     generateNonce(nonce);
-    size_t nonce_size = 12;
-
-    return_code = mbedtls_gcm_starts(&aes_context, MBEDTLS_GCM_ENCRYPT,
-                                     nonce, nonce_size);
-    if (return_code != 0)
+    // PSA returns ciphertext followed by the 16-byte GCM tag.
+    std::vector<uint8_t> ciphertext(input_buffer_length + 16);
+    size_t ciphertext_length = 0;
+    status = psa_aead_encrypt (aes_key, PSA_ALG_GCM, nonce, 12, ad_hash, sizeof(ad_hash), input_buffer, input_buffer_length, ciphertext.data(), ciphertext.size(), &ciphertext_length);
+    psa_destroy_key (aes_key);
+    if ((status != PSA_SUCCESS) || (ciphertext_length != (input_buffer_length + 16)))
     {
-      LOG_ERROR("[Encrypt] GCM start error: -0x%04x", (unsigned int)-return_code);
+      LOG_ERROR ("[Encrypt] AES-GCM encryption failed: %d", (int) status);
       return TeslaBLE_Status_E_ERROR_ENCRYPT;
     }
-
-    // Hash the AD buffer to create the AAD as per the protocol
-    unsigned char ad_hash[32]; // SHA256 produces a 32-byte hash
-    return_code = mbedtls_sha256(ad_buffer, ad_buffer_length, ad_hash, 0);
-    if (return_code != 0)
-    {
-      LOG_ERROR("[Encrypt] AD metadata SHA256 hash error: -0x%04x", (unsigned int)-return_code);
-      return TeslaBLE_Status_E_ERROR_ENCRYPT;
-    }
-    // Use the hash as the AAD for AES-GCM
-    mbedtls_gcm_update_ad(&aes_context, ad_hash, sizeof(ad_hash));
-
-    return_code = mbedtls_gcm_update(&aes_context, input_buffer, input_buffer_length,
-                                     output_buffer, output_buffer_length, output_length);
-    if (return_code != 0)
-    {
-      LOG_ERROR("[Encrypt] Encryption error in gcm_update: -0x%04x", (unsigned int)-return_code);
-      return TeslaBLE_Status_E_ERROR_ENCRYPT;
-    }
-
-    size_t finish_buffer_length = 0;
-    pb_byte_t finish_buffer[15]; // output_size never needs to be more than 15.
-    // Finalize the encryption and get the tag
-    size_t tag_length = 16; // AES-GCM typically uses a 16-byte tag
-    return_code = mbedtls_gcm_finish(&aes_context, finish_buffer, sizeof(finish_buffer),
-                                     &finish_buffer_length, signature_buffer, tag_length);
-    if (return_code != 0)
-    {
-      LOG_ERROR("[Encrypt] Finalization error in gcm_finish: -0x%04x", (unsigned int)-return_code);
-      return TeslaBLE_Status_E_ERROR_ENCRYPT;
-    }
-
-    mbedtls_gcm_free(&aes_context);
-
-    // Log encrypted data (nonce, ciphertext, and tag)
-    char nonce_hex[25];
-    char output_buffer_hex[output_buffer_length * 2 + 1];
-    char signature_buffer_hex[tag_length * 2 + 1];
-
-    // Convert nonce to hex
-    for (int i = 0; i < 12; i++)
-    {
-      snprintf(nonce_hex + (i * 2), 3, "%02x", nonce[i]);
-    }
-    nonce_hex[24] = '\0';
-
-    // Convert output buffer to hex
-    for (size_t i = 0; i < *output_length; i++)
-    {
-      snprintf(output_buffer_hex + (i * 2), 3, "%02x", output_buffer[i]);
-    }
-    output_buffer_hex[*output_length * 2] = '\0';
-
-    // Convert signature buffer to hex
-    for (size_t i = 0; i < tag_length; i++)
-    {
-      snprintf(signature_buffer_hex + (i * 2), 3, "%02x", signature_buffer[i]);
-    }
-    signature_buffer_hex[tag_length * 2] = '\0';
-
-    LOG_DEBUG("[Encrypt] Nonce: %s, Ciphertext: %s, Tag: %s",
-              nonce_hex, output_buffer_hex, signature_buffer_hex);
-
+    // Separate ciphertext and authentication tag.
+    *output_length = input_buffer_length;
+    memcpy(output_buffer, ciphertext.data(), *output_length);
+    memcpy(signature_buffer, ciphertext.data() + *output_length, 16);
     return 0;
   }
 } // namespace TeslaBLE
