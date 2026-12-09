@@ -77,114 +77,47 @@ static bool extract_p256_private_key (const unsigned char *pem_data,
       LOG_ERROR ("Invalid PEM input");
       return false;
     }
-    // Make a null-terminated copy for the PEM parser.
-    std::vector<unsigned char> pem_buffer(pem_length + 1, 0);
-    memcpy(pem_buffer.data(), pem_data, pem_length);
-    pem_buffer[pem_length] = '\0';
-    mbedtls_pem_context pem;
-    mbedtls_pem_init (&pem);
-    size_t use_length = 0;
-    int ret = mbedtls_pem_read_buffer (&pem, "-----BEGIN EC PRIVATE KEY-----", "-----END EC PRIVATE KEY-----", pem_buffer.data(), nullptr, 0, &use_length);
-    if (ret != 0)
-    {
-      LOG_ERROR ("PEM decoding failed: -0x%04x", static_cast<unsigned int>(-ret));
-      mbedtls_pem_free (&pem);
+    static constexpr char PEM_BEGIN[]  = "-----BEGIN EC PRIVATE KEY-----";
+    static constexpr char PEM_END[]    = "-----END EC PRIVATE KEY-----";
+    static constexpr char BASE64[]     = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string pem(reinterpret_cast<const char *>(pem_data), pem_length);
+    size_t begin = pem.find(PEM_BEGIN);
+    size_t end   = pem.find(PEM_END);
+    if ((begin == std::string::npos) || (end == std::string::npos) || (end <= begin))
       return false;
-    }
-    size_t der_length = 0;
-    const unsigned char *der = mbedtls_pem_get_buffer (&pem, &der_length);
-    if (der == nullptr)
+    begin += sizeof(PEM_BEGIN) - 1;
+    std::vector<uint8_t> der;
+    uint32_t value = 0;
+    int bits = 0;
+    for (size_t i = begin; i < end; i++)
     {
-      LOG_ERROR("Failed to retrieve decoded PEM data");
-      mbedtls_pem_free (&pem);
-      return false;
-    }
-    unsigned char *p = const_cast<unsigned char *>(der);
-    const unsigned char *end = der + der_length;
-    size_t sequence_length = 0;
-    ret = mbedtls_asn1_get_tag (&p, end, &sequence_length, 0x30);
-    if (ret != 0)
-    {
-      LOG_ERROR ("Invalid EC private key sequence");
-      mbedtls_pem_free (&pem);
-      return false;
-    }
-    const unsigned char *sequence_end = p + sequence_length;
-    if (sequence_end > end)
-    {
-      mbedtls_pem_free (&pem);
-      return false;
-    }
-    // ECPrivateKey version must be 1.
-    int version = 0;
-    ret = mbedtls_asn1_get_int (&p, sequence_end, &version);
-    if ((ret != 0) || (version != 1))
-    {
-      LOG_ERROR ("Invalid EC private key version");
-      mbedtls_pem_free (&pem);
-      return false;
-    }
-    // Extract the privateKey OCTET STRING.
-    size_t private_key_length = 0;
-    ret = mbedtls_asn1_get_tag (&p, sequence_end, &private_key_length, 0x04);
-    if ((ret != 0) || (private_key_length != private_key.size()))
-    {
-      LOG_ERROR ("Invalid P-256 private key length");
-      mbedtls_pem_free (&pem);
-      return false;
-    }
-    if ((p > sequence_end) ||
-      (private_key_length > static_cast<size_t>(sequence_end - p)))
-    {
-      LOG_ERROR("Private key extends beyond EC private key sequence");
-      mbedtls_pem_free (&pem);
-      return false;
-    }
-    memcpy (private_key.data(), p, private_key_length);
-    p += private_key_length;
-    // Check the optional curve parameters if present.
-    // prime256v1 OID = 1.2.840.10045.3.1.7
-    static const uint8_t p256_oid[] = {0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x03, 0x01, 0x07};
-    while (p < sequence_end)
-    {
-      uint8_t tag = *p;
-      if (tag == 0xA0)
+      char c = pem[i];
+      if ((c == '\r') || (c == '\n') || (c == ' ') || (c == '\t'))
+        continue;
+      if (c == '=')
+        break;
+      const char *p = strchr (BASE64, c);
+      if (p == nullptr)
+        return false;
+      value = (value << 6) | (uint32_t)(p - BASE64);
+      bits += 6;
+      if (bits >= 8)
       {
-        size_t params_length = 0;
-        ret = mbedtls_asn1_get_tag (&p, sequence_end, &params_length, 0xA0);
-        if ((ret != 0) || (p + params_length > sequence_end))
-        {
-          mbedtls_pem_free(&pem);
-          return false;
-        }
-        unsigned char *params_end = p + params_length;
-        size_t oid_length = 0;
-        ret = mbedtls_asn1_get_tag (&p, params_end, &oid_length, 0x06);
-        if ((ret != 0) || (oid_length != sizeof (p256_oid)) || (memcmp (p, p256_oid, sizeof (p256_oid)) != 0))
-        {
-          LOG_ERROR ("EC private key is not P-256");
-          mbedtls_pem_free (&pem);
-          return false;
-        }
-        p = params_end;
-      }
-      else
-      {
-        // Skip optional publicKey [1] or other trailing fields.
-        size_t field_length = 0;
-        ret = mbedtls_asn1_get_tag (&p, sequence_end, &field_length, tag);
-        if ((ret != 0) || (p + field_length > sequence_end))
-        {
-          mbedtls_pem_free(&pem);
-          return false;
-        }
-        p += field_length;
+        bits -= 8;
+        der.push_back((value >> bits) & 0xFF);
       }
     }
-    mbedtls_pem_free (&pem);
+    // Fixed DER size and structure.
+    static constexpr uint8_t DER_HEADER[] = {0x30, 0x77, 0x02, 0x01, 0x01, 0x04, 0x20};
+    static constexpr uint8_t DER_TRAILER[] = {0xA0, 0x0A, 0x06, 0x08, 0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x03, 0x01, 0x07, 0xA1, 0x44, 0x03, 0x42, 0x00};
+    if ((der.size() != 121) || (memcmp (der.data(), DER_HEADER, sizeof(DER_HEADER)) != 0) || (memcmp (&der[39], DER_TRAILER, sizeof(DER_TRAILER)) != 0) || (der[56] != 0x04))
+    {
+      LOG_ERROR("Invalid P-256 EC private key DER");
+      return false;
+    }
+    memcpy(private_key.data(), &der[7], private_key.size());
     return true;
   }
-
   /*
    * This will create a new private key, public key
    * and generates the key_id
@@ -229,7 +162,7 @@ static bool extract_p256_private_key (const unsigned char *pem_data,
       LOG_ERROR ("Failed to extract P-256 private key from PEM");
       return TeslaBLE_Status_E_ERROR_INTERNAL;
     }
-  // Remove any previously imported PSA key.
+    // Remove any previously imported PSA key.
     if (crypto_context_.private_key != PSA_KEY_ID_NULL)
     {
       psa_destroy_key(crypto_context_.private_key);
@@ -260,25 +193,64 @@ static bool extract_p256_private_key (const unsigned char *pem_data,
   {
     if ((output_buffer == nullptr) || (output_length == nullptr) || (!crypto_context_.initialised) || (crypto_context_.private_key == PSA_KEY_ID_NULL))
     {
-      LOG_ERROR("Private key is not initialised or output is invalid");
+      LOG_ERROR ("Private key is not initialised or output is invalid");
       return TeslaBLE_Status_E_ERROR_INTERNAL;
     }
-    mbedtls_pk_context pk;
-    mbedtls_pk_init (&pk);
-    // Copy the PSA private key into a temporary Mbed TLS context
-    int ret = mbedtls_pk_copy_from_psa (crypto_context_.private_key, &pk);
-    if (ret == 0)
+    uint8_t private_key[32];
+    uint8_t public_key[65];
+    size_t private_length = 0;
+    size_t public_length = 0;
+    psa_status_t status = psa_export_key (crypto_context_.private_key, private_key, sizeof(private_key), &private_length);
+    if ((status != PSA_SUCCESS) || (private_length != sizeof(private_key)))
     {
-      // Use the existing PEM writer
-      ret = mbedtls_pk_write_key_pem (&pk, output_buffer, output_buffer_length);
-    }
-    mbedtls_pk_free(&pk);
-    if (ret != 0)
-    {
-      LOG_ERROR("Failed to write private key: -0x%04x", (unsigned int)-ret);
+      LOG_ERROR ("Failed to export private key: %d", (int) status);
       return TeslaBLE_Status_E_ERROR_INTERNAL;
     }
-    *output_length = strlen((char *)output_buffer) + 1;
+    status = psa_export_public_key (crypto_context_.private_key, public_key, sizeof(public_key), &public_length);
+    if ((status != PSA_SUCCESS) || (public_length != sizeof(public_key)) || (public_key[0] != 0x04))
+    {
+      LOG_ERROR ("Failed to export public key: %d", (int) status);
+      return TeslaBLE_Status_E_ERROR_INTERNAL;
+    }
+    // Fixed SEC1 DER structure for P-256.
+    uint8_t der[121] = {
+      0x30, 0x77,
+      0x02, 0x01, 0x01,
+      0x04, 0x20,
+      // 32-byte private key inserted here
+      0xA0, 0x0A, 0x06, 0x08,
+      0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x03, 0x01, 0x07,
+      0xA1, 0x44, 0x03, 0x42, 0x00
+      // 65-byte public key inserted here
+    };
+    memcpy (&der[7], private_key, sizeof(private_key));
+    memcpy (&der[56], public_key, sizeof(public_key));
+    static constexpr char base64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string pem = "-----BEGIN EC PRIVATE KEY-----\n";
+    for (size_t i = 0; i < sizeof(der); i += 3)
+    {
+      uint32_t value = ((uint32_t) der[i] << 16);
+      if ((i + 1) < sizeof(der))
+        value |= ((uint32_t) der[i + 1] << 8);
+      if ((i + 2) < sizeof(der))
+        value |= der[i + 2];
+      pem += base64[(value >> 18) & 0x3F];
+      pem += base64[(value >> 12) & 0x3F];
+      pem += ((i + 1) < sizeof(der)) ? base64[(value >> 6) & 0x3F] : '=';
+      pem += ((i + 2) < sizeof(der)) ? base64[value & 0x3F] : '=';
+      if (((i + 3) % 48) == 0)
+        pem += '\n';
+    }
+    if ((sizeof(der) % 48) != 0)
+       pem += '\n';
+    pem += "-----END EC PRIVATE KEY-----\n";
+    if ((pem.size() + 1) > output_buffer_length)
+    {
+      LOG_ERROR("Output buffer too small for private key PEM");
+      return TeslaBLE_Status_E_ERROR_INTERNAL;
+    }
+    memcpy(output_buffer, pem.c_str(), pem.size() + 1);
+    *output_length = pem.size() + 1;
     return TeslaBLE_Status_E_OK;
   }
   int Client::getPublicKey(pb_byte_t *output_buffer, size_t output_buffer_length)
