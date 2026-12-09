@@ -193,7 +193,6 @@ static bool extract_p256_private_key (const unsigned char *pem_data,
    */
   int Client::createPrivateKey()
   {
-    psa_status_t status = psa_crypto_init();
     if (status != PSA_SUCCESS)
     {
       LOG_ERROR ("[PSA] crypto initialisation failed: %d", status);
