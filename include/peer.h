@@ -4,15 +4,10 @@
 #include <cstdint>
 #include <pb.h>
 #include <mutex>
-#include <memory>
 #include <map>
 #include <set>
 #include <string>
 
-#include "mbedtls/ctr_drbg.h"
-#include "mbedtls/ecdh.h"
-#include "mbedtls/pk.h"
-#include "mbedtls/sha1.h"
 #include "signatures.pb.h"
 #include "universal_message.pb.h"
 #include "defs.h"
@@ -24,16 +19,9 @@ namespace TeslaBLE
     static const int SHARED_KEY_SIZE_BYTES = 16;
 
   public:
-    Peer(UniversalMessage_Domain domain,
-         std::shared_ptr<mbedtls_pk_context> private_key_context,
-         std::shared_ptr<mbedtls_ecdh_context> ecdh_context,
-         std::shared_ptr<mbedtls_ctr_drbg_context> drbg_context,
-         const std::string& vin = "")
+    Peer(UniversalMessage_Domain domain, const std::string& vin = "")
         : domain(domain),
-          vin_(vin),
-          private_key_context_(private_key_context),
-          ecdh_context_(ecdh_context),
-          drbg_context_(drbg_context)
+          vin_(vin)
     {
     }
 
@@ -56,14 +44,10 @@ namespace TeslaBLE
     void setIsValid(bool is_valid);
     void setTimeZero(uint32_t time_zero);
     void setVIN(const std::string& vin) { vin_ = vin; }
-    void setPrivateKeyContext(std::shared_ptr<mbedtls_pk_context> private_key_context)
+    void setPrivateKeyId (psa_key_id_t key_id)
     {
-      this->private_key_context_ = private_key_context;
+      private_key_id_ = key_id;
     }
-void setPrivateKeyId (psa_key_id_t key_id)
-{
-  private_key_id_ = key_id;
-}
     // Existing complex operations
     int loadTeslaKey(
         const uint8_t *public_key_buffer,
@@ -130,7 +114,7 @@ void setPrivateKeyId (psa_key_id_t key_id)
     std::shared_ptr<mbedtls_pk_context> private_key_context_;
     std::shared_ptr<mbedtls_ecdh_context> ecdh_context_;
     std::shared_ptr<mbedtls_ctr_drbg_context> drbg_context_;
-psa_key_id_t private_key_id_ = PSA_KEY_ID_NULL;
+    psa_key_id_t private_key_id_ = PSA_KEY_ID_NULL;
   };
 
 } // namespace TeslaBLE
