@@ -346,7 +346,7 @@ namespace TeslaBLE
     uint8_t ad_hash[32];
     size_t hash_length = 0;
 //    psa_status_t status = psa_hash_compute (PSA_ALG_SHA_256, ad_buffer, ad_length, ad_hash, sizeof(ad_hash), &hash_length);
-int return_code = mbedtls_sha256(ad_buffer, ad_length, ad_hash, 0);
+return_code = mbedtls_sha256(ad_buffer, ad_length, ad_hash, 0);
 if (return_code != 0)
 {
   LOG_ERROR ("[DecryptResponse] SHA256 failed: -0x%04x", (unsigned int)-return_code);
@@ -358,8 +358,8 @@ if (return_code != 0)
 //      return TeslaBLE_Status_E_ERROR_DECRYPT;
 //    }
     // Import the shared AES key.
-psa_status_t    psa_key_id_t aes_key = PSA_KEY_ID_NULL;
-    status = import_shared_aes_key (this->shared_secret_sha1_, &aes_key);
+    psa_key_id_t aes_key = PSA_KEY_ID_NULL;
+psa_status_t    status = import_shared_aes_key (this->shared_secret_sha1_, &aes_key);
     if (status != PSA_SUCCESS)
     {
       LOG_ERROR ("[DecryptResponse] AES key import failed: %d", (int) status);
