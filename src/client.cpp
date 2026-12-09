@@ -318,6 +318,7 @@ static bool extract_p256_private_key (const unsigned char *pem_data,
   int Client::GenerateKeyId()
   {
     size_t hash_length = 0;
+    pb_byte_t buffer[20];
     psa_status_t status = psa_hash_compute (PSA_ALG_SHA_1, this->public_key_, this->public_key_size_, buffer, sizeof(buffer), &hash_length);
     if ((status != PSA_SUCCESS) || (hash_length != sizeof(buffer)))
     {
