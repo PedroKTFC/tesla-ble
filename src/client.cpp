@@ -10,9 +10,6 @@
 #include <ctime>
 #include <iomanip>
 //#include <esphome/core/helpers.h>
-#include "mbedtls/pk.h"
-#include "mbedtls/asn1.h"
-#include <mbedtls/pem.h>
 #include <pb_decode.h>
 #include <pb_encode.h>
 #include <sstream>
