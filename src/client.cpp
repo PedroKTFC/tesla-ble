@@ -10,6 +10,7 @@
 #include <ctime>
 #include <iomanip>
 //#include <esphome/core/helpers.h>
+#include "mbedtls/pk.h"
 #include "mbedtls/asn1.h"
 #include <mbedtls/pem.h>
 #include <pb_decode.h>
@@ -268,7 +269,7 @@ static bool extract_p256_private_key (const unsigned char *pem_data,
       return TeslaBLE_Status_E_ERROR_INTERNAL;
     }
     mbedtls_pk_context pk;
-    mbedtls_pk_init(&pk);
+    mbedtls_pk_init (&pk);
     // Copy the PSA private key into a temporary Mbed TLS context
     int ret = mbedtls_pk_copy_from_psa (crypto_context_.private_key, &pk);
     if (ret == 0)
