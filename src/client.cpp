@@ -193,11 +193,6 @@ static bool extract_p256_private_key (const unsigned char *pem_data,
    */
   int Client::createPrivateKey()
   {
-    if (status != PSA_SUCCESS)
-    {
-      LOG_ERROR ("[PSA] crypto initialisation failed: %d", status);
-      return TeslaBLE_Status_E_ERROR_INTERNAL;
-    }
     // Remove any previously generated PSA key.
     if (crypto_context_.private_key != PSA_KEY_ID_NULL)
     {
@@ -210,7 +205,7 @@ static bool extract_p256_private_key (const unsigned char *pem_data,
     psa_set_key_bits (&attributes, 256);
     psa_set_key_usage_flags (&attributes, PSA_KEY_USAGE_EXPORT | PSA_KEY_USAGE_DERIVE);
     psa_set_key_algorithm (&attributes, PSA_ALG_ECDH);
-    status = psa_generate_key (&attributes, &crypto_context_.private_key);
+    int status = psa_generate_key (&attributes, &crypto_context_.private_key);
     if (status != PSA_SUCCESS)
     {
       LOG_ERROR ("[PSA] key generation failed: %d", status);
