@@ -111,9 +111,6 @@ namespace TeslaBLE
     std::map<uint32_t, std::set<uint32_t>> response_counters_;  // request_id -> set of used counters
 
     pb_byte_t shared_secret_sha1_[SHARED_KEY_SIZE_BYTES];
-    std::shared_ptr<mbedtls_pk_context> private_key_context_;
-    std::shared_ptr<mbedtls_ecdh_context> ecdh_context_;
-    std::shared_ptr<mbedtls_ctr_drbg_context> drbg_context_;
     psa_key_id_t private_key_id_ = PSA_KEY_ID_NULL;
   };
 
