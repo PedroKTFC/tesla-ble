@@ -357,19 +357,34 @@ namespace TeslaBLE
       LOG_ERROR ("[DecryptResponse] AES key import failed: %d", (int) status);
       return TeslaBLE_Status_E_ERROR_DECRYPT;
     }
-    // PSA expects ciphertext followed by the authentication tag.
-    std::vector<uint8_t> ciphertext(input_length + 16);
-    memcpy (ciphertext.data(), input_buffer, input_length);
-    memcpy (ciphertext.data() + input_length, tag, 16);
+    psa_aead_operation_t operation = PSA_AEAD_OPERATION_INIT;
+    status = psa_aead_decrypt_setup(&operation, aes_key, PSA_ALG_GCM);
+    if (status == PSA_SUCCESS)
+    {
+      status = psa_aead_set_nonce (&operation, nonce, 12);
+    }
+    if (status == PSA_SUCCESS)
+    {
+      status = psa_aead_update_ad (&operation, ad_hash, sizeof(ad_hash));
+    }
     size_t decrypted_length = 0;
-    status = psa_aead_decrypt (aes_key, PSA_ALG_GCM, nonce, 12, ad_hash, sizeof(ad_hash), ciphertext.data(), ciphertext.size(), output_buffer, output_buffer_length, &decrypted_length);
+    if (status == PSA_SUCCESS)
+    {
+      status = psa_aead_update(&operation, input_buffer, input_length, output_buffer, output_buffer_length, &decrypted_length);
+    }
+    size_t finish_length = 0;
+    if (status == PSA_SUCCESS)
+    {
+      status = psa_aead_verify(&operation, nullptr, 0, &finish_length, tag, 16);
+    }
+    psa_aead_abort(&operation);
     psa_destroy_key(aes_key);
     if (status != PSA_SUCCESS)
     {
       LOG_ERROR ("[DecryptResponse] AES-GCM decryption failed: %d", (int) status);
       return TeslaBLE_Status_E_ERROR_DECRYPT;
     }
-    *output_length = decrypted_length;
+    *output_length = decrypted_length + finish_length;
     return 0;
   }
 
