@@ -198,58 +198,57 @@ namespace TeslaBLE
     this->is_valid_ = is_valid;
   }
 
-  int Peer::ConstructADBuffer(
-      Signatures_SignatureType signature_type,
-      const char *VIN,
-      uint32_t expires_at,
-      pb_byte_t *output_buffer,
-      size_t *output_length,
-      uint32_t flags,
-      const pb_byte_t* request_hash,
-      size_t request_hash_length,
-      uint32_t fault) const
+  int Peer::ConstructADBuffer (
+                               Signatures_SignatureType signature_type,
+                               const char               *VIN,
+                               uint32_t                 expires_at,
+                               pb_byte_t                *output_buffer,
+                               size_t                   *output_length,
+                               uint32_t                 flags,
+                               const pb_byte_t          *request_hash,
+                               size_t                   request_hash_length,
+                               uint32_t                 fault
+                               uint32_t                 response_counter) const
   {
     size_t index = 0;
-
+    const bool is_response = (signature_type == Signatures_SignatureType_SIGNATURE_TYPE_AES_GCM_RESPONSE);
     // Signature type
     output_buffer[index++] = Signatures_Tag_TAG_SIGNATURE_TYPE;
     output_buffer[index++] = 0x01;
     output_buffer[index++] = signature_type;
-
     // Domain
     output_buffer[index++] = Signatures_Tag_TAG_DOMAIN;
     output_buffer[index++] = 0x01;
     output_buffer[index++] = this->domain;
-
     // Personalization (VIN)
     size_t vin_length = strlen(VIN);
     output_buffer[index++] = Signatures_Tag_TAG_PERSONALIZATION;
     output_buffer[index++] = vin_length;
     memcpy(output_buffer + index, VIN, vin_length);
     index += vin_length;
-
     // Epoch
-    output_buffer[index++] = Signatures_Tag_TAG_EPOCH;
-    output_buffer[index++] = 0x10; // Assuming epoch is always 16 bytes
-    memcpy(output_buffer + index, &this->epoch_, 16);
-    index += 16;
-
-    // Expires at
-    output_buffer[index++] = Signatures_Tag_TAG_EXPIRES_AT;
-    output_buffer[index++] = 0x04;
-    output_buffer[index++] = (expires_at >> 24) & 0xFF;
-    output_buffer[index++] = (expires_at >> 16) & 0xFF;
-    output_buffer[index++] = (expires_at >> 8) & 0xFF;
-    output_buffer[index++] = expires_at & 0xFF;
-
+    if (!is_response)
+    {
+      output_buffer[index++] = Signatures_Tag_TAG_EPOCH;
+      output_buffer[index++] = 0x10; // Assuming epoch is always 16 bytes
+      memcpy(output_buffer + index, &this->epoch_, 16);
+      index += 16;
+      // Expires at
+      output_buffer[index++] = Signatures_Tag_TAG_EXPIRES_AT;
+      output_buffer[index++] = 0x04;
+      output_buffer[index++] = (expires_at >> 24) & 0xFF;
+      output_buffer[index++] = (expires_at >> 16) & 0xFF;
+      output_buffer[index++] = (expires_at >> 8) & 0xFF;
+      output_buffer[index++] = expires_at & 0xFF;
+    }
     // Counter
+    const uint32_t counter = is_response ? response_counter : this->counter_;
     output_buffer[index++] = Signatures_Tag_TAG_COUNTER;
     output_buffer[index++] = 0x04;
-    output_buffer[index++] = (this->counter_ >> 24) & 0xFF;
-    output_buffer[index++] = (this->counter_ >> 16) & 0xFF;
-    output_buffer[index++] = (this->counter_ >> 8) & 0xFF;
-    output_buffer[index++] = this->counter_ & 0xFF;
-
+    output_buffer[index++] = (counter >> 24) & 0xFF;
+    output_buffer[index++] = (counter >> 16) & 0xFF;
+    output_buffer[index++] = (counter >> 8) & 0xFF;
+    output_buffer[index++] = counter & 0xFF;
     if (flags > 0 || signature_type == Signatures_SignatureType_SIGNATURE_TYPE_AES_GCM_RESPONSE) {
       // Flags (always included for responses, don't include for request)
       // For backwards compatibility, message flags are only explicitly added to
