@@ -368,7 +368,7 @@ if (test_result == 0)
 {*/
    int test_result = mbedtls_sha256(ad_buffer, ad_length, mad_hash, 0);
 //}
-LOG_ERROR("[DecryptResponse] Mbed TLS SHA256 result: %d", sha_result);
+LOG_ERROR("[DecryptResponse] Mbed TLS SHA256 result: %d", test_result);
 if (test_result == 0)
 {
     test_result = mbedtls_gcm_starts(&test_context, MBEDTLS_GCM_DECRYPT, nonce, 12);
