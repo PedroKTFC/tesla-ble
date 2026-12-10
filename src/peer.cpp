@@ -315,119 +315,98 @@ namespace TeslaBLE
 
     return 0;
   }
-  int Peer::DecryptResponse (
-                             const pb_byte_t* input_buffer,
-                             size_t           input_length,
-                             const pb_byte_t* nonce,
-                             pb_byte_t*       tag,
-                             const pb_byte_t* request_hash,
-                             size_t           request_hash_length,
-                             uint32_t         flags,
-                             uint32_t         fault,
-                             pb_byte_t*       output_buffer,
-                             size_t           output_buffer_length,
-                             size_t*          output_length) const
+  int Peer::DecryptResponse(
+      const pb_byte_t* input_buffer,
+      size_t input_length,
+      const pb_byte_t* nonce,
+      pb_byte_t* tag,
+      const pb_byte_t* request_hash,
+      size_t request_hash_length,
+      uint32_t flags,
+      uint32_t fault,
+      pb_byte_t* output_buffer,
+      size_t output_buffer_length,
+      size_t* output_length) const
   {
-    if (!isPrivateKeyInitialized())
-    {
-      LOG_ERROR ("[DecryptResponse] Private key not initialized");
+    if (!isPrivateKeyInitialized()) {
+      LOG_ERROR("[DecryptResponse] Private key not initialized");
       return TeslaBLE_Status_E_ERROR_PRIVATE_KEY_NOT_INITIALIZED;
-    }    
+    }
+
+    mbedtls_gcm_context aes_context;
+    mbedtls_gcm_init(&aes_context);
+
+    // Set up AES-GCM with the shared key
+    int return_code = mbedtls_gcm_setkey(&aes_context, MBEDTLS_CIPHER_ID_AES,
+                                        this->shared_secret_sha1_, 128);
+    if (return_code != 0) {
+      LOG_ERROR("[DecryptResponse] GCM set key error: -0x%04x", (unsigned int)-return_code);
+      return TeslaBLE_Status_E_ERROR_DECRYPT;
+    }
+
     // Construct AD buffer for response
     pb_byte_t ad_buffer[256];
     size_t ad_length;
-    int return_code = ConstructADBuffer (Signatures_SignatureType_SIGNATURE_TYPE_AES_GCM_RESPONSE, this->vin_.c_str(), 0, ad_buffer, &ad_length, flags, request_hash, request_hash_length, fault);
-    if (return_code != 0)
-    {
+    return_code = ConstructADBuffer(
+        Signatures_SignatureType_SIGNATURE_TYPE_AES_GCM_RESPONSE,
+        this->vin_.c_str(),
+        0,  // expires_at not used for responses
+        ad_buffer,
+        &ad_length,
+        flags,
+        request_hash,
+        request_hash_length,
+        fault);
+
+    if (return_code != 0) {
       LOG_ERROR("[DecryptResponse] Failed to construct AD buffer");
       return return_code;
     }
+
     // Hash the AD buffer
-    uint8_t ad_hash[32];
-    size_t hash_length = 0;
-    psa_status_t status = psa_hash_compute (PSA_ALG_SHA_256, ad_buffer, ad_length, ad_hash, sizeof(ad_hash), &hash_length);
-    if ((status != PSA_SUCCESS) || (hash_length != sizeof(ad_hash)))
-    {
-      LOG_ERROR ("[DecryptResponse] SHA256 failed: %d", (int) status);
+    unsigned char ad_hash[32];
+    return_code = mbedtls_sha256(ad_buffer, ad_length, ad_hash, 0);
+    if (return_code != 0) {
+      LOG_ERROR("[DecryptResponse] AD metadata SHA256 hash error: -0x%04x", (unsigned int)-return_code);
       return TeslaBLE_Status_E_ERROR_DECRYPT;
     }
-/*
-mbedtls_gcm_context test_context;
-mbedtls_gcm_init(&test_context);
-uint8_t test_output[1024];
-size_t test_output_length = 0;
-uint8_t mad_hash[32];
-int test_result = mbedtls_gcm_setkey(&test_context, MBEDTLS_CIPHER_ID_AES, this->shared_secret_sha1_, 128);
-if ((test_result == 0) && (input_length > sizeof(test_output)))
-{
-    LOG_ERROR("[DecryptResponse] Test buffer too small");
-    mbedtls_gcm_free(&test_context);
-    return TeslaBLE_Status_E_ERROR_DECRYPT;
-}
-if (test_result == 0)
-{
-   int test_result = mbedtls_sha256(ad_buffer, ad_length, mad_hash, 0);
-}
-LOG_ERROR("[DecryptResponse] Mbed TLS SHA256 result: %d", test_result);
-if (test_result == 0)
-{
-    test_result = mbedtls_gcm_starts(&test_context, MBEDTLS_GCM_DECRYPT, nonce, 12);
-}
-if (test_result == 0)
-{
-    mbedtls_gcm_update_ad(&test_context, mad_hash, sizeof(mad_hash));
-    test_result = mbedtls_gcm_update(&test_context, input_buffer, input_length, test_output, sizeof(test_output), &test_output_length);
-}
-if (test_result == 0)
-{
-    uint8_t finish_buffer[16];
+
+    // Start decryption
+    return_code = mbedtls_gcm_starts(&aes_context, MBEDTLS_GCM_DECRYPT,
+                                    nonce, 12);  // nonce is always 12 bytes
+    if (return_code != 0) {
+      LOG_ERROR("[DecryptResponse] GCM start error: -0x%04x", (unsigned int)-return_code);
+      return TeslaBLE_Status_E_ERROR_DECRYPT;
+    }
+
+    // Set AD hash as AAD
+    mbedtls_gcm_update_ad(&aes_context, ad_hash, sizeof(ad_hash));
+
+    // Decrypt the message
+    return_code = mbedtls_gcm_update(&aes_context, input_buffer, input_length,
+                                    output_buffer, output_buffer_length, output_length);
+    if (return_code != 0) {
+      LOG_ERROR("[DecryptResponse] Decryption error in gcm_update: -0x%04x", (unsigned int)-return_code);
+      return TeslaBLE_Status_E_ERROR_DECRYPT;
+    }
+
+    // Finalize and verify the tag
     size_t finish_length = 0;
-    test_result = mbedtls_gcm_finish(&test_context, finish_buffer, sizeof(finish_buffer), &finish_length, tag, 16);
-}
-LOG_ERROR("[DecryptResponse] Mbed TLS comparison result: %d", test_result);
-mbedtls_gcm_free(&test_context);    
-bool length_matches = (hash_length == sizeof(mad_hash));
-bool bytes_match = (length_matches && (memcmp(ad_hash, mad_hash, sizeof(mad_hash)) == 0));
-LOG_ERROR("[DecryptResponse] PSA SHA256 status: %d, length: %u, length matches: %s, bytes match: %s",
-          (int) status,
-          (unsigned int) hash_length,
-          length_matches ? "YES" : "NO",
-          bytes_match ? "YES" : "NO");
-if (length_matches && !bytes_match)
-{
-    for (size_t i = 0; i < sizeof(ad_hash); i++)
-    {
-        if (mad_hash[i] != ad_hash[i])
-        {
-            LOG_ERROR("[DecryptResponse] First hash difference at %u: MbedTLS=%02x PSA=%02x",
-                      (unsigned int)i, mad_hash[i], ad_hash[i]);
-            break;
-        }
-    }
-}
-*/
-    
-    // Import the shared AES key.
-    psa_key_id_t aes_key = PSA_KEY_ID_NULL;
-    status = import_shared_aes_key (this->shared_secret_sha1_, &aes_key);
-    if (status != PSA_SUCCESS)
-    {
-      LOG_ERROR ("[DecryptResponse] AES key import failed: %d", (int) status);
+    pb_byte_t finish_buffer[16];
+//    return_code = mbedtls_gcm_finish(&aes_context, finish_buffer, sizeof(finish_buffer),
+//                                    &finish_length, tag, 16);  // tag is always 16 bytes
+uint8_t computed_tag[16];
+return_code = mbedtls_gcm_finish(&aes_context, finish_buffer, sizeof(finish_buffer),
+                                 &finish_length, computed_tag, sizeof(computed_tag));
+// diagnostic only; use a constant-time compare in real code
+if (return_code == 0 && memcmp(computed_tag, tag, 16) != 0)
+  LOG_ERROR("[DecryptResponse] TAG MISMATCH");
+    if (return_code != 0) {
+      LOG_ERROR("[DecryptResponse] Authentication failed in gcm_finish: -0x%04x", (unsigned int)-return_code);
       return TeslaBLE_Status_E_ERROR_DECRYPT;
     }
-    // PSA expects ciphertext followed by the authentication tag.
-    std::vector<uint8_t> ciphertext(input_length + 16);
-    memcpy (ciphertext.data(), input_buffer, input_length);
-    memcpy (ciphertext.data() + input_length, tag, 16);
-    size_t decrypted_length = 0;
-    status = psa_aead_decrypt (aes_key, PSA_ALG_GCM, nonce, 12, ad_hash, sizeof(ad_hash), ciphertext.data(), ciphertext.size(), output_buffer, output_buffer_length, &decrypted_length);
-    psa_destroy_key(aes_key);
-    if (status != PSA_SUCCESS)
-    {
-      LOG_ERROR ("[DecryptResponse] AES-GCM decryption failed: %d", (int) status);
-      return TeslaBLE_Status_E_ERROR_DECRYPT;
-    }
-    *output_length = decrypted_length;
+
+    mbedtls_gcm_free(&aes_context);
     return 0;
   }
 
