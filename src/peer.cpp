@@ -365,13 +365,13 @@ if ((test_result == 0) && (input_length > sizeof(test_output)))
     return TeslaBLE_Status_E_ERROR_DECRYPT;
 }
 if (test_result == 0)
-{
-    test_result = mbedtls_sha256(ad_buffer, ad_length, mad_hash, 0);
+{*/
+   int test_result = mbedtls_sha256(ad_buffer, ad_length, mad_hash, 0);
 }
 if (test_result == 0)
 {
     test_result = mbedtls_gcm_starts(&test_context, MBEDTLS_GCM_DECRYPT, nonce, 12);
-}
+}/*
 if (test_result == 0)
 {
     mbedtls_gcm_update_ad(&test_context, mad_hash, sizeof(mad_hash));
