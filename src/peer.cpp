@@ -332,33 +332,7 @@ namespace TeslaBLE
     {
       LOG_ERROR ("[DecryptResponse] Private key not initialized");
       return TeslaBLE_Status_E_ERROR_PRIVATE_KEY_NOT_INITIALIZED;
-    }
-
-
-mbedtls_gcm_context test_context;
-mbedtls_gcm_init(&test_context);
-uint8_t test_output[1024];
-size_t test_output_length = 0;
-uint8_t mad_hash[32];
-int test_result = mbedtls_gcm_setkey(&test_context, MBEDTLS_CIPHER_ID_AES, this->shared_secret_sha1_, 128);
-if (test_result == 0)
-  test_result = mbedtls_gcm_starts(&test_context, MBEDTLS_GCM_DECRYPT, nonce, 12);
-if (test_result == 0)
-  mbedtls_gcm_update_ad(&test_context, mad_hash, sizeof(mad_hash));
-if (test_result == 0)
-  test_result = mbedtls_gcm_update(
-      &test_context, input_buffer, input_length,
-      test_output, sizeof(test_output), &test_output_length);
-if (test_result == 0)
-{
-  uint8_t finish_buffer[16];
-  size_t finish_length = 0;
-  test_result = mbedtls_gcm_finish(&test_context, finish_buffer, sizeof(finish_buffer), &finish_length, tag, 16);
-}
-LOG_ERROR("[DecryptResponse] Mbed TLS comparison result: %d", test_result);
-mbedtls_gcm_free(&test_context);
-
-    
+    }    
     // Construct AD buffer for response
     pb_byte_t ad_buffer[256];
     size_t ad_length;
@@ -378,7 +352,83 @@ mbedtls_gcm_free(&test_context);
       return TeslaBLE_Status_E_ERROR_DECRYPT;
     }
 
-    
+mbedtls_gcm_context test_context;
+mbedtls_gcm_init(&test_context);
+
+uint8_t test_output[1024];
+size_t test_output_length = 0;
+uint8_t mad_hash[32];
+
+int test_result = mbedtls_gcm_setkey(
+    &test_context,
+    MBEDTLS_CIPHER_ID_AES,
+    this->shared_secret_sha1_,
+    128
+);
+
+if ((test_result == 0) && (input_length > sizeof(test_output)))
+{
+    LOG_ERROR("[DecryptResponse] Test buffer too small");
+    mbedtls_gcm_free(&test_context);
+    return TeslaBLE_Status_E_ERROR_DECRYPT;
+}
+
+if (test_result == 0)
+{
+    test_result = mbedtls_sha256(
+        ad_buffer,
+        ad_length,
+        mad_hash,
+        0
+    );
+}
+
+if (test_result == 0)
+{
+    test_result = mbedtls_gcm_starts(
+        &test_context,
+        MBEDTLS_GCM_DECRYPT,
+        nonce,
+        12
+    );
+}
+
+if (test_result == 0)
+{
+    mbedtls_gcm_update_ad(
+        &test_context,
+        mad_hash,
+        sizeof(mad_hash)
+    );
+
+    test_result = mbedtls_gcm_update(
+        &test_context,
+        input_buffer,
+        input_length,
+        test_output,
+        sizeof(test_output),
+        &test_output_length
+    );
+}
+
+if (test_result == 0)
+{
+    uint8_t finish_buffer[16];
+    size_t finish_length = 0;
+
+    test_result = mbedtls_gcm_finish(
+        &test_context,
+        finish_buffer,
+        sizeof(finish_buffer),
+        &finish_length,
+        tag,
+        16
+    );
+}
+
+LOG_ERROR("[DecryptResponse] Mbed TLS comparison result: %d", test_result);
+
+mbedtls_gcm_free(&test_context);    
 bool length_matches = (hash_length == sizeof(mad_hash));
 bool bytes_match = (length_matches && (memcmp(ad_hash, mad_hash, sizeof(mad_hash)) == 0));
 LOG_ERROR("[DecryptResponse] PSA SHA256 status: %d, length: %u, length matches: %s, bytes match: %s",
