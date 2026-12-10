@@ -379,13 +379,25 @@ mbedtls_gcm_free(&test_context);
     }
 
     
-bool hashes_match = (
-    (hash_length == sizeof(mad_hash)) &&
-    (memcmp(ad_hash, mad_hash, sizeof(mad_hash)) == 0)
-);
-LOG_ERROR("[DecryptResponse] PSA SHA256 status: %d, hashes match: %s",
-          (int) status,
-          hashes_match ? "YES" : "NO");
+bool length_matches = (hash_length == sizeof(mad_hash));
+bool bytes_match = (length_matches && (memcmp(ad_hash, mad_hash, sizeof(mad_hash)) == 0));
+LOG_ERROR("[DecryptResponse] PSA SHA256 status: %d, length: %u, length matches: %s, bytes match: %s",
+          (int) hash_status,
+          (unsigned int) psa_hash_length,
+          length_matches ? "YES" : "NO",
+          bytes_match ? "YES" : "NO");
+if (length_matches && !bytes_match)
+{
+    for (size_t i = 0; i < sizeof(ad_hash); i++)
+    {
+        if (mad_hash[i] != ad_hash[i])
+        {
+            LOG_ERROR("[DecryptResponse] First hash difference at %u: MbedTLS=%02x PSA=%02x",
+                      (unsigned int)i, mad_hash[i], ad_hash[i]);
+            break;
+        }
+    }
+}
     
     
     // Import the shared AES key.
