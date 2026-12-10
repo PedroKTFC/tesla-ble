@@ -37,6 +37,8 @@ namespace TeslaBLE
   void Client::setVIN(const char *vin)
   {
     this->VIN = vin;
+    session_vcsec_->setVIN(vin);
+    session_infotainment_->setVIN(vin);
   }
   void Client::setConnectionID(const pb_byte_t *connection_id)
   {
@@ -444,11 +446,12 @@ static bool extract_p256_private_key (const unsigned char *pem_data,
     return 0;
   }
 */
-  int Client::parsePayloadCarServerResponse(const UniversalMessage_RoutableMessage_protobuf_message_as_bytes_t *input_buffer,
-                                            Signatures_SignatureData *signature_data,
-                                            pb_size_t which_sub_sigData,
-                                            UniversalMessage_MessageFault_E signed_message_fault,
-                                            CarServer_Response *output)
+  int Client::parsePayloadCarServerResponse (const UniversalMessage_RoutableMessage_protobuf_message_as_bytes_t *input_buffer,
+                                             Signatures_SignatureData                                           *signature_data,
+                                             pb_size_t                                                           which_sub_sigData,
+                                             UniversalMessage_MessageFault_E                                     signed_message_fault,
+                                             CarServer_Response                                                 *output,
+                                             uint32_t                                                            flags)
   {
     // If encrypted, decrypt the payload
     if (which_sub_sigData != 0)
@@ -475,7 +478,7 @@ static bool extract_p256_private_key (const unsigned char *pem_data,
               signature_data->sig_type.AES_GCM_Response_data.tag,
               this->last_request_hash_,
               this->last_request_hash_length_,
-              UniversalMessage_Flags_FLAG_ENCRYPT_RESPONSE,
+              flags,
               signed_message_fault,
               decrypt_buffer.bytes,
               sizeof(decrypt_buffer.bytes),
@@ -556,7 +559,7 @@ static bool extract_p256_private_key (const unsigned char *pem_data,
       const pb_byte_t *epoch = session->getEpoch();
 
       // Construct AD buffer for encryption
-      static pb_byte_t ad_buffer[56];
+      static pb_byte_t ad_buffer[128];
       size_t ad_buffer_length = 0;
       session->ConstructADBuffer(
           Signatures_SignatureType_SIGNATURE_TYPE_AES_GCM_PERSONALIZED,
