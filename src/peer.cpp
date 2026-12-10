@@ -5,8 +5,8 @@
 #include <pb.h>
 #include <inttypes.h>
 #include "psa/crypto.h"
-#include <mbedtls/gcm.h>
-#include <mbedtls/sha256.h>
+//#include <mbedtls/gcm.h>
+//#include <mbedtls/sha256.h>
 #include "signatures.pb.h"
 #include "peer.h"
 #include "errors.h"
@@ -351,13 +351,13 @@ namespace TeslaBLE
       LOG_ERROR ("[DecryptResponse] SHA256 failed: %d", (int) status);
       return TeslaBLE_Status_E_ERROR_DECRYPT;
     }
-
+/*
 mbedtls_gcm_context test_context;
 mbedtls_gcm_init(&test_context);
 uint8_t test_output[1024];
 size_t test_output_length = 0;
 uint8_t mad_hash[32];
-/*int test_result = mbedtls_gcm_setkey(&test_context, MBEDTLS_CIPHER_ID_AES, this->shared_secret_sha1_, 128);
+int test_result = mbedtls_gcm_setkey(&test_context, MBEDTLS_CIPHER_ID_AES, this->shared_secret_sha1_, 128);
 if ((test_result == 0) && (input_length > sizeof(test_output)))
 {
     LOG_ERROR("[DecryptResponse] Test buffer too small");
@@ -365,14 +365,14 @@ if ((test_result == 0) && (input_length > sizeof(test_output)))
     return TeslaBLE_Status_E_ERROR_DECRYPT;
 }
 if (test_result == 0)
-{*/
+{
    int test_result = mbedtls_sha256(ad_buffer, ad_length, mad_hash, 0);
-//}
+}
 LOG_ERROR("[DecryptResponse] Mbed TLS SHA256 result: %d", test_result);
 if (test_result == 0)
 {
     test_result = mbedtls_gcm_starts(&test_context, MBEDTLS_GCM_DECRYPT, nonce, 12);
-}/*
+}
 if (test_result == 0)
 {
     mbedtls_gcm_update_ad(&test_context, mad_hash, sizeof(mad_hash));
