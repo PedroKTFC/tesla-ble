@@ -351,13 +351,13 @@ namespace TeslaBLE
       LOG_ERROR ("[DecryptResponse] SHA256 failed: %d", (int) status);
       return TeslaBLE_Status_E_ERROR_DECRYPT;
     }
-/*
+
 mbedtls_gcm_context test_context;
 mbedtls_gcm_init(&test_context);
 uint8_t test_output[1024];
 size_t test_output_length = 0;
 uint8_t mad_hash[32];
-int test_result = mbedtls_gcm_setkey(&test_context, MBEDTLS_CIPHER_ID_AES, this->shared_secret_sha1_, 128);
+/*int test_result = mbedtls_gcm_setkey(&test_context, MBEDTLS_CIPHER_ID_AES, this->shared_secret_sha1_, 128);
 if ((test_result == 0) && (input_length > sizeof(test_output)))
 {
     LOG_ERROR("[DecryptResponse] Test buffer too small");
