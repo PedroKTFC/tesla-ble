@@ -106,33 +106,9 @@ namespace TeslaBLE
     psa_key_attributes_t attributes = PSA_KEY_ATTRIBUTES_INIT;
     psa_set_key_type(&attributes, PSA_KEY_TYPE_AES);
     psa_set_key_bits(&attributes, 128);
-    psa_set_key_usage_flags(&attributes, PSA_KEY_USAGE_ENCRYPT | PSA_KEY_USAGE_DECRYPT | PSA_KEY_USAGE_EXPORT);
+    psa_set_key_usage_flags(&attributes, PSA_KEY_USAGE_ENCRYPT | PSA_KEY_USAGE_DECRYPT);
     psa_set_key_algorithm(&attributes, PSA_ALG_GCM);
     psa_status_t status = psa_import_key (&attributes, key, 16, key_id);
-
-    
-uint8_t exported_key[16];
-size_t exported_key_length = 0;
-status = psa_export_key(
-    *key_id,
-    exported_key,
-    sizeof(exported_key),
-    &exported_key_length
-);
-if (status != PSA_SUCCESS)
-{
-    LOG_ERROR("[AES] Key export failed: %d", (int) status);
-    return status;
-}
-bool key_matches = (
-    (exported_key_length == 16) &&
-    (memcmp(exported_key, key, 16) == 0)
-);
-LOG_ERROR("[AES] Exported key length: %u, matches source: %s",
-          (unsigned int) exported_key_length,
-          key_matches ? "YES" : "NO");
-
-    
     psa_reset_key_attributes (&attributes);
     return status;
   }
@@ -358,11 +334,12 @@ LOG_ERROR("[AES] Exported key length: %u, matches source: %s",
       return TeslaBLE_Status_E_ERROR_PRIVATE_KEY_NOT_INITIALIZED;
     }
 
-/*
+
 mbedtls_gcm_context test_context;
 mbedtls_gcm_init(&test_context);
 uint8_t test_output[1024];
 size_t test_output_length = 0;
+uint8_t ad_hash[32];
 int test_result = mbedtls_gcm_setkey(&test_context, MBEDTLS_CIPHER_ID_AES, this->shared_secret_sha1_, 128);
 if (test_result == 0)
   test_result = mbedtls_gcm_starts(&test_context, MBEDTLS_GCM_DECRYPT, nonce, 12);
@@ -380,7 +357,7 @@ if (test_result == 0)
 }
 LOG_ERROR("[DecryptResponse] Mbed TLS comparison result: %d", test_result);
 mbedtls_gcm_free(&test_context);
-*/
+
     
     // Construct AD buffer for response
     pb_byte_t ad_buffer[256];
@@ -400,6 +377,17 @@ mbedtls_gcm_free(&test_context);
       LOG_ERROR ("[DecryptResponse] SHA256 failed: %d", (int) status);
       return TeslaBLE_Status_E_ERROR_DECRYPT;
     }
+
+    
+bool hashes_match = (
+    (hash_length == sizeof(ad_hash)) &&
+    (memcmp(ad_hash, psa_ad_hash, sizeof(ad_hash)) == 0)
+);
+LOG_ERROR("[DecryptResponse] PSA SHA256 status: %d, hashes match: %s",
+          (int) hash_status,
+          hashes_match ? "YES" : "NO");
+    
+    
     // Import the shared AES key.
     psa_key_id_t aes_key = PSA_KEY_ID_NULL;
     status = import_shared_aes_key (this->shared_secret_sha1_, &aes_key);
