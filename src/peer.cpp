@@ -6,6 +6,7 @@
 #include <inttypes.h>
 #include "psa/crypto.h"
 //#include <mbedtls/gcm.h>
+#include "esp_log.h" // ***DELETE
 //#include <mbedtls/sha256.h>
 #include "signatures.pb.h"
 #include "peer.h"
@@ -334,7 +335,7 @@ namespace TeslaBLE
     // Construct AD buffer for response
     pb_byte_t ad_buffer[256];
     size_t ad_length;
-    int return_code = ConstructADBuffer (Signatures_SignatureType_SIGNATURE_TYPE_AES_GCM_RESPONSE, this->vin_.c_str(), 0, ad_buffer, &ad_length, flags, request_hash, request_hash_length, fault);
+    int return_code = ConstructADBuffer (Signatures_SignatureType_SIGNATURE_TYPE_AES_GCM_RESPONSE, this->vin_.c_str(), 0, ad_buffer, &ad_length, flags, request_hash, request_hash_length, fault, response_counter);
     if (return_code != 0)
     {
       LOG_ERROR("[DecryptResponse] Failed to construct AD buffer");
@@ -362,6 +363,7 @@ namespace TeslaBLE
     memcpy (ciphertext.data(), input_buffer, input_length);
     memcpy (ciphertext.data() + input_length, tag, 16);
     size_t decrypted_length = 0;
+ESP_LOG_BUFFER_HEX_LEVEL("ad", ad_buffer, ad_length, ESP_LOG_ERROR);
     status = psa_aead_decrypt (aes_key, PSA_ALG_GCM, nonce, 12, ad_hash, sizeof(ad_hash), ciphertext.data(), ciphertext.size(), output_buffer, output_buffer_length, &decrypted_length);
     psa_destroy_key(aes_key);
     if (status != PSA_SUCCESS)
