@@ -382,8 +382,8 @@ mbedtls_gcm_free(&test_context);
 bool length_matches = (hash_length == sizeof(mad_hash));
 bool bytes_match = (length_matches && (memcmp(ad_hash, mad_hash, sizeof(mad_hash)) == 0));
 LOG_ERROR("[DecryptResponse] PSA SHA256 status: %d, length: %u, length matches: %s, bytes match: %s",
-          (int) hash_status,
-          (unsigned int) psa_hash_length,
+          (int) status,
+          (unsigned int) hash_length,
           length_matches ? "YES" : "NO",
           bytes_match ? "YES" : "NO");
 if (length_matches && !bytes_match)
