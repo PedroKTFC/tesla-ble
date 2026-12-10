@@ -33,7 +33,6 @@ namespace TeslaBLE
 
     uint32_t generateExpiresAt(int seconds) const;
     void generateNonce(pb_byte_t *nonce) const;
-
     uint32_t getTimeZero() const { return this->time_zero_; };
     uint32_t getCounter() const { return this->counter_; };
     const pb_byte_t *getEpoch() const;
