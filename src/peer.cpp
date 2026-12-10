@@ -207,7 +207,7 @@ namespace TeslaBLE
                                uint32_t                 flags,
                                const pb_byte_t          *request_hash,
                                size_t                   request_hash_length,
-                               uint32_t                 fault
+                               uint32_t                 fault,
                                uint32_t                 response_counter) const
   {
     size_t index = 0;
