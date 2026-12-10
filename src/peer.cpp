@@ -314,18 +314,18 @@ namespace TeslaBLE
 
     return 0;
   }
-  int Peer::DecryptResponse(
-      const pb_byte_t* input_buffer,
-      size_t input_length,
-      const pb_byte_t* nonce,
-      pb_byte_t* tag,
-      const pb_byte_t* request_hash,
-      size_t request_hash_length,
-      uint32_t flags,
-      uint32_t fault,
-      pb_byte_t* output_buffer,
-      size_t output_buffer_length,
-      size_t* output_length) const
+  int Peer::DecryptResponse (const pb_byte_t* input_buffer,
+                             size_t           input_length,
+                             const pb_byte_t* nonce,
+                             pb_byte_t*       tag,
+                             const pb_byte_t* request_hash,
+                             size_t           request_hash_length,
+                             uint32_t         flags,
+                             uint32_t         fault,
+                             pb_byte_t*       output_buffer,
+                             size_t           output_buffer_length,
+                             size_t*          output_length,
+                             uint32_t         response_counter) const
   {
     if (!isPrivateKeyInitialized()) {
       LOG_ERROR("[DecryptResponse] Private key not initialized");
@@ -355,7 +355,8 @@ namespace TeslaBLE
         flags,
         request_hash,
         request_hash_length,
-        fault);
+        fault
+        response_counter);
 
     if (return_code != 0) {
       LOG_ERROR("[DecryptResponse] Failed to construct AD buffer");
