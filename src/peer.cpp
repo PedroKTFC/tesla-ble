@@ -384,7 +384,7 @@ bool hashes_match = (
     (memcmp(ad_hash, mad_hash, sizeof(mad_hash)) == 0)
 );
 LOG_ERROR("[DecryptResponse] PSA SHA256 status: %d, hashes match: %s",
-          (int) hash_status,
+          (int) status,
           hashes_match ? "YES" : "NO");
     
     
