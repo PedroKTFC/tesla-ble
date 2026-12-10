@@ -5,9 +5,6 @@
 #include <pb.h>
 #include <inttypes.h>
 #include "psa/crypto.h"
-//#include <mbedtls/gcm.h>
-#include "esp_log.h" // ***DELETE
-//#include <mbedtls/sha256.h>
 #include "signatures.pb.h"
 #include "peer.h"
 #include "errors.h"
@@ -363,7 +360,6 @@ namespace TeslaBLE
     memcpy (ciphertext.data(), input_buffer, input_length);
     memcpy (ciphertext.data() + input_length, tag, 16);
     size_t decrypted_length = 0;
-ESP_LOG_BUFFER_HEX_LEVEL("ad", ad_buffer, ad_length, ESP_LOG_ERROR);
     status = psa_aead_decrypt (aes_key, PSA_ALG_GCM, nonce, 12, ad_hash, sizeof(ad_hash), ciphertext.data(), ciphertext.size(), output_buffer, output_buffer_length, &decrypted_length);
     psa_destroy_key(aes_key);
     if (status != PSA_SUCCESS)
