@@ -371,45 +371,6 @@ namespace TeslaBLE
     }
     *output_length = decrypted_length;
     return 0;
-    }
-
-    // Start decryption
-    return_code = mbedtls_gcm_starts(&aes_context, MBEDTLS_GCM_DECRYPT,
-                                    nonce, 12);  // nonce is always 12 bytes
-    if (return_code != 0) {
-      LOG_ERROR("[DecryptResponse] GCM start error: -0x%04x", (unsigned int)-return_code);
-      return TeslaBLE_Status_E_ERROR_DECRYPT;
-    }
-
-    // Set AD hash as AAD
-    mbedtls_gcm_update_ad(&aes_context, ad_hash, sizeof(ad_hash));
-
-    // Decrypt the message
-    return_code = mbedtls_gcm_update(&aes_context, input_buffer, input_length,
-                                    output_buffer, output_buffer_length, output_length);
-    if (return_code != 0) {
-      LOG_ERROR("[DecryptResponse] Decryption error in gcm_update: -0x%04x", (unsigned int)-return_code);
-      return TeslaBLE_Status_E_ERROR_DECRYPT;
-    }
-
-    // Finalize and verify the tag
-    size_t finish_length = 0;
-    pb_byte_t finish_buffer[16];
-//    return_code = mbedtls_gcm_finish(&aes_context, finish_buffer, sizeof(finish_buffer),
-//                                    &finish_length, tag, 16);  // tag is always 16 bytes
-uint8_t computed_tag[16];
-return_code = mbedtls_gcm_finish(&aes_context, finish_buffer, sizeof(finish_buffer),
-                                 &finish_length, computed_tag, sizeof(computed_tag));
-// diagnostic only; use a constant-time compare in real code
-if (return_code == 0 && memcmp(computed_tag, tag, 16) != 0)
-  LOG_ERROR("[DecryptResponse] TAG MISMATCH");
-    if (return_code != 0) {
-      LOG_ERROR("[DecryptResponse] Authentication failed in gcm_finish: -0x%04x", (unsigned int)-return_code);
-      return TeslaBLE_Status_E_ERROR_DECRYPT;
-    }
-
-    mbedtls_gcm_free(&aes_context);
-    return 0;
   }
 
   bool Peer::ValidateResponseCounter(uint32_t counter, uint32_t request_id) {
