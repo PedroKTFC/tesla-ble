@@ -55,8 +55,7 @@ namespace TeslaBLE
     int updateSession(Signatures_SessionInfo *session_info);
     
     // Updated AD buffer construction with new parameters
-    int Peer::ConstructADBuffer (
-                                 Signatures_SignatureType signature_type,
+    int Peer::ConstructADBuffer (Signatures_SignatureType signature_type,
                                  const char               *VIN,
                                  uint32_t                 expires_at,
                                  pb_byte_t                *output_buffer,
@@ -65,7 +64,7 @@ namespace TeslaBLE
                                  const pb_byte_t          *request_hash,
                                  size_t                   request_hash_length = 0,
                                  uint32_t                 fault = 0,
-                                 uint32_t                 response_counter = 0) const
+                                 uint32_t                 response_counter = 0) const;
     // Existing encryption method
     int Encrypt(
         const pb_byte_t *input_buffer, size_t input_buffer_length,
