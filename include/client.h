@@ -83,14 +83,12 @@ namespace TeslaBLE
     static int parsePayloadUnsignedMessage(
         UniversalMessage_RoutableMessage_protobuf_message_as_bytes_t *input_buffer,
         VCSEC_UnsignedMessage *output);
-
-    int parsePayloadCarServerResponse(
-        const UniversalMessage_RoutableMessage_protobuf_message_as_bytes_t *input_buffer,
-        Signatures_SignatureData *signature_data,
-        pb_size_t which_sub_sigData,       
-        UniversalMessage_MessageFault_E signed_message_fault,
-        CarServer_Response *output);
-
+    int parsePayloadCarServerResponse (const UniversalMessage_RoutableMessage_protobuf_message_as_bytes_t *input_buffer,
+                                      Signatures_SignatureData                                            *signature_data,
+                                      pb_size_t                                                            which_sub_sigData,       
+                                      UniversalMessage_MessageFault_E                                      signed_message_fault,
+                                      CarServer_Response                                                  *output,
+                                      uint32_t                                                             flags);
     int buildSessionInfoRequestMessage(
         UniversalMessage_Domain domain,
         pb_byte_t *output_buffer,
