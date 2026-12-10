@@ -358,7 +358,7 @@ LOG_ERROR("[AES] Exported key length: %u, matches source: %s",
       return TeslaBLE_Status_E_ERROR_PRIVATE_KEY_NOT_INITIALIZED;
     }
 
-
+/*
 mbedtls_gcm_context test_context;
 mbedtls_gcm_init(&test_context);
 uint8_t test_output[1024];
@@ -380,7 +380,7 @@ if (test_result == 0)
 }
 LOG_ERROR("[DecryptResponse] Mbed TLS comparison result: %d", test_result);
 mbedtls_gcm_free(&test_context);
-
+*/
     
     // Construct AD buffer for response
     pb_byte_t ad_buffer[256];
