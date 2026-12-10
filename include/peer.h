@@ -53,7 +53,6 @@ namespace TeslaBLE
         const uint8_t *public_key_buffer,
         size_t public_key_size);
     int updateSession(Signatures_SessionInfo *session_info);
-    
     // Updated AD buffer construction with new parameters
     int ConstructADBuffer (Signatures_SignatureType signature_type,
                            const char               *VIN,
@@ -72,7 +71,6 @@ namespace TeslaBLE
         size_t *output_length, pb_byte_t *signature_buffer,
         pb_byte_t *ad_buffer, size_t ad_buffer_length,
         pb_byte_t nonce[12]) const;
-
     // New methods for response handling
     int ConstructRequestHash(
         Signatures_SignatureType auth_type,
@@ -80,22 +78,19 @@ namespace TeslaBLE
         size_t auth_tag_length,
         pb_byte_t* request_hash,
         size_t* request_hash_length) const;
-
-    int DecryptResponse(
-        const pb_byte_t* input_buffer,
-        size_t input_length,
-        const pb_byte_t* nonce,
-        pb_byte_t* tag,
-        const pb_byte_t* request_hash,
-        size_t request_hash_length,
-        uint32_t flags,
-        uint32_t fault,
-        pb_byte_t* output_buffer,
-        size_t output_buffer_length,
-        size_t* output_length) const;
-
+    int DecryptResponse (const pb_byte_t* input_buffer,
+                         size_t           input_length,
+                         const            pb_byte_t* nonce,
+                         pb_byte_t*       tag,
+                         const            pb_byte_t* request_hash,
+                         size_t           request_hash_length,
+                         uint32_t         flags,
+                         uint32_t         fault,
+                         pb_byte_t*       output_buffer,
+                         size_t           output_buffer_length,
+                         size_t*          output_length,
+                         uint32_t         response_counter) const;
     bool ValidateResponseCounter(uint32_t counter, uint32_t request_id);
-
   protected:
     std::mutex update_mutex_;
     std::mutex counter_mutex_;  // New mutex for counter validation
