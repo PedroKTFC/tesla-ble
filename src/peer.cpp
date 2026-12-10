@@ -339,12 +339,12 @@ mbedtls_gcm_context test_context;
 mbedtls_gcm_init(&test_context);
 uint8_t test_output[1024];
 size_t test_output_length = 0;
-uint8_t ad_hash[32];
+uint8_t mad_hash[32];
 int test_result = mbedtls_gcm_setkey(&test_context, MBEDTLS_CIPHER_ID_AES, this->shared_secret_sha1_, 128);
 if (test_result == 0)
   test_result = mbedtls_gcm_starts(&test_context, MBEDTLS_GCM_DECRYPT, nonce, 12);
 if (test_result == 0)
-  mbedtls_gcm_update_ad(&test_context, ad_hash, sizeof(ad_hash));
+  mbedtls_gcm_update_ad(&test_context, mad_hash, sizeof(mad_hash));
 if (test_result == 0)
   test_result = mbedtls_gcm_update(
       &test_context, input_buffer, input_length,
@@ -380,8 +380,8 @@ mbedtls_gcm_free(&test_context);
 
     
 bool hashes_match = (
-    (hash_length == sizeof(ad_hash)) &&
-    (memcmp(ad_hash, psa_ad_hash, sizeof(ad_hash)) == 0)
+    (hash_length == sizeof(mad_hash)) &&
+    (memcmp(ad_hash, mad_hash, sizeof(mad_hash)) == 0)
 );
 LOG_ERROR("[DecryptResponse] PSA SHA256 status: %d, hashes match: %s",
           (int) hash_status,
