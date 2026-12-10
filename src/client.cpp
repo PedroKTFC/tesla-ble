@@ -479,7 +479,8 @@ static bool extract_p256_private_key (const unsigned char *pem_data,
               signed_message_fault,
               decrypt_buffer.bytes,
               sizeof(decrypt_buffer.bytes),
-              &decrypt_length);
+              &decrypt_length,
+              signature_data->sig_type.AES_GCM_Response_data.counter);
           if (return_code != TeslaBLE_Status_E_OK)
           {
             LOG_ERROR("[parsePayloadCarServerResponse] Failed to decrypt response");
