@@ -355,7 +355,7 @@ namespace TeslaBLE
         flags,
         request_hash,
         request_hash_length,
-        fault
+        fault,
         response_counter);
 
     if (return_code != 0) {
