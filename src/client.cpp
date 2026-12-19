@@ -212,18 +212,14 @@ static bool extract_p256_private_key (const unsigned char *pem_data,
       return TeslaBLE_Status_E_ERROR_INTERNAL;
     }
     // Fixed SEC1 DER structure for P-256.
-    uint8_t der[121] = {
-      0x30, 0x77,
-      0x02, 0x01, 0x01,
-      0x04, 0x20,
-      // 32-byte private key inserted here
-      0xA0, 0x0A, 0x06, 0x08,
-      0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x03, 0x01, 0x07,
-      0xA1, 0x44, 0x03, 0x42, 0x00
-      // 65-byte public key inserted here
-    };
-    memcpy (&der[7], private_key, sizeof(private_key));
-    memcpy (&der[56], public_key, sizeof(public_key));
+    // Fixed SEC1 DER structure for P-256.
+    static const uint8_t DER_HEADER[]  = {0x30, 0x77, 0x02, 0x01, 0x01, 0x04, 0x20};
+    static const uint8_t DER_TRAILER[] = {0xA0, 0x0A, 0x06, 0x08, 0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x03, 0x01, 0x07, 0xA1, 0x44, 0x03, 0x42, 0x00};
+    uint8_t der[121];
+    memcpy (&der[0],  DER_HEADER,  sizeof(DER_HEADER));    // bytes 0..6
+    memcpy (&der[7],  private_key, sizeof(private_key));   // bytes 7..38
+    memcpy (&der[39], DER_TRAILER, sizeof(DER_TRAILER));   // bytes 39..55
+    memcpy (&der[56], public_key,  sizeof(public_key));    // bytes 56..120
     static constexpr char base64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     std::string pem = "-----BEGIN EC PRIVATE KEY-----\n";
     for (size_t i = 0; i < sizeof(der); i += 3)
