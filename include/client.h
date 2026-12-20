@@ -3,11 +3,7 @@
 #include <string>
 #include <memory>     // Add this for std::shared_ptr
 #include <functional> // Add this for std::function
-
-#include "mbedtls/ctr_drbg.h"
-#include "mbedtls/ecdh.h"
-#include "mbedtls/pk.h"
-#include "mbedtls/sha1.h"
+#include "psa/crypto.h"
 #include <chrono>
 
 #include "defs.h"
@@ -32,33 +28,9 @@ namespace TeslaBLE
 
   public:
     Client()
-        : private_key_context_(std::make_unique<mbedtls_pk_context>()),
-          ecdh_context_(std::make_unique<mbedtls_ecdh_context>()),
-          drbg_context_(std::make_unique<mbedtls_ctr_drbg_context>()),
-          session_vcsec_(std::make_unique<Peer>(
-              UniversalMessage_Domain_DOMAIN_VEHICLE_SECURITY,
-              private_key_context_,
-              ecdh_context_,
-              drbg_context_)),
-          session_infotainment_(std::make_unique<Peer>(
-              UniversalMessage_Domain_DOMAIN_INFOTAINMENT,
-              private_key_context_,
-              ecdh_context_,
-              drbg_context_))
+        : session_vcsec_(std::make_unique<Peer> (UniversalMessage_Domain_DOMAIN_VEHICLE_SECURITY)),
+          session_infotainment_(std::make_unique<Peer>(UniversalMessage_Domain_DOMAIN_INFOTAINMENT))
     {
-      mbedtls_pk_init(private_key_context_.get());
-      mbedtls_ecdh_init(ecdh_context_.get());
-      mbedtls_ctr_drbg_init(drbg_context_.get());
-    }
-
-    ~Client()
-    {
-      if (private_key_context_)
-        mbedtls_pk_free(private_key_context_.get());
-      if (ecdh_context_)
-        mbedtls_ecdh_free(ecdh_context_.get());
-      if (drbg_context_)
-        mbedtls_ctr_drbg_free(drbg_context_.get());
     }
 
     int createPrivateKey();
@@ -111,14 +83,12 @@ namespace TeslaBLE
     static int parsePayloadUnsignedMessage(
         UniversalMessage_RoutableMessage_protobuf_message_as_bytes_t *input_buffer,
         VCSEC_UnsignedMessage *output);
-
-    int parsePayloadCarServerResponse(
-        const UniversalMessage_RoutableMessage_protobuf_message_as_bytes_t *input_buffer,
-        Signatures_SignatureData *signature_data,
-        pb_size_t which_sub_sigData,       
-        UniversalMessage_MessageFault_E signed_message_fault,
-        CarServer_Response *output);
-
+    int parsePayloadCarServerResponse (const UniversalMessage_RoutableMessage_protobuf_message_as_bytes_t *input_buffer,
+                                      Signatures_SignatureData                                            *signature_data,
+                                      pb_size_t                                                            which_sub_sigData,       
+                                      UniversalMessage_MessageFault_E                                      signed_message_fault,
+                                      CarServer_Response                                                  *output,
+                                      uint32_t                                                             flags);
     int buildSessionInfoRequestMessage(
         UniversalMessage_Domain domain,
         pb_byte_t *output_buffer,
@@ -211,18 +181,21 @@ namespace TeslaBLE
     }
 
   protected:
-    std::shared_ptr<mbedtls_pk_context> private_key_context_;
-    std::shared_ptr<mbedtls_ecdh_context> ecdh_context_;
-    std::shared_ptr<mbedtls_ctr_drbg_context> drbg_context_;
     std::unique_ptr<Peer> session_vcsec_;
     std::unique_ptr<Peer> session_infotainment_;
     UniversalMessage_RoutableMessage universal_message_;
     VCSEC_UnsignedMessage unsigned_message_;
     CarServer_Action action_message_;
-
+    struct CryptoContext
+    {
+        psa_key_id_t private_key = PSA_KEY_ID_NULL;
+        bool initialised = false;
+    };
+    CryptoContext crypto_context_;
     unsigned char public_key_id_[4];
-    unsigned char public_key_[MBEDTLS_ECP_MAX_BYTES];
-    size_t public_key_size_;
+    static constexpr size_t PUBLIC_KEY_SIZE = 65;
+    uint8_t public_key_[PUBLIC_KEY_SIZE];
+    size_t public_key_size_ = 0;
     pb_byte_t connectionID[16];
     const char *VIN = "";
 

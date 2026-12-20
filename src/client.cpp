@@ -1,8 +1,5 @@
 // https://github.com/platformio/platform-espressif32/issues/957
 // specifically set when compiling with ESP-IDF
-#ifdef ESP_PLATFORM
-#define MBEDTLS_CONFIG_FILE "mbedtls/esp_config.h"
-#endif
 
 #include <string>
 
@@ -13,13 +10,6 @@
 #include <ctime>
 #include <iomanip>
 //#include <esphome/core/helpers.h>
-#include <mbedtls/ctr_drbg.h>
-#include <mbedtls/ecdh.h>
-#include <mbedtls/entropy.h>
-#include <mbedtls/error.h>
-#include <mbedtls/gcm.h>
-#include <mbedtls/pk.h>
-#include <mbedtls/sha1.h>
 #include <pb_decode.h>
 #include <pb_encode.h>
 #include <sstream>
@@ -47,6 +37,8 @@ namespace TeslaBLE
   void Client::setVIN(const char *vin)
   {
     this->VIN = vin;
+    session_vcsec_->setVIN(vin);
+    session_infotainment_->setVIN(vin);
   }
   void Client::setConnectionID(const pb_byte_t *connection_id)
   {
@@ -71,7 +63,60 @@ namespace TeslaBLE
       }
       return TeslaBLE_Status_E_OK;
   }
-
+/*
+*  PSA does not process PEM structures so, to maintain backward compatibility with the original non-PSA implementation, we have to decode the PEM stored
+*  in NVS and extract the private scalar from the ASN.1 EC private-key structure in this helper. It also checks the curve OID is prime256v1 (P-256).
+*/
+static bool extract_p256_private_key (const unsigned char *pem_data,
+                                      size_t pem_length,
+                                      std::array<uint8_t, 32> &private_key)
+  {
+    if ((pem_data == nullptr) || (pem_length == 0))
+    {
+      LOG_ERROR ("Invalid PEM input");
+      return false;
+    }
+    static constexpr char PEM_BEGIN[]  = "-----BEGIN EC PRIVATE KEY-----";
+    static constexpr char PEM_END[]    = "-----END EC PRIVATE KEY-----";
+    static constexpr char BASE64[]     = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string pem(reinterpret_cast<const char *>(pem_data), pem_length);
+    size_t begin = pem.find(PEM_BEGIN);
+    size_t end   = pem.find(PEM_END);
+    if ((begin == std::string::npos) || (end == std::string::npos) || (end <= begin))
+      return false;
+    begin += sizeof(PEM_BEGIN) - 1;
+    std::vector<uint8_t> der;
+    uint32_t value = 0;
+    int bits = 0;
+    for (size_t i = begin; i < end; i++)
+    {
+      char c = pem[i];
+      if ((c == '\r') || (c == '\n') || (c == ' ') || (c == '\t'))
+        continue;
+      if (c == '=')
+        break;
+      const char *p = strchr (BASE64, c);
+      if (p == nullptr)
+        return false;
+      value = (value << 6) | (uint32_t)(p - BASE64);
+      bits += 6;
+      if (bits >= 8)
+      {
+        bits -= 8;
+        der.push_back((value >> bits) & 0xFF);
+      }
+    }
+    // Fixed DER size and structure.
+    static constexpr uint8_t DER_HEADER[] = {0x30, 0x77, 0x02, 0x01, 0x01, 0x04, 0x20};
+    static constexpr uint8_t DER_TRAILER[] = {0xA0, 0x0A, 0x06, 0x08, 0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x03, 0x01, 0x07, 0xA1, 0x44, 0x03, 0x42, 0x00};
+    if ((der.size() != 121) || (memcmp (der.data(), DER_HEADER, sizeof(DER_HEADER)) != 0) || (memcmp (&der[39], DER_TRAILER, sizeof(DER_TRAILER)) != 0) || (der[56] != 0x04))
+    {
+      LOG_ERROR("Invalid P-256 EC private key DER");
+      return false;
+    }
+    memcpy(private_key.data(), &der[7], private_key.size());
+    return true;
+  }
   /*
    * This will create a new private key, public key
    * and generates the key_id
@@ -80,97 +125,129 @@ namespace TeslaBLE
    */
   int Client::createPrivateKey()
   {
-    mbedtls_entropy_context entropy_context;
-    mbedtls_entropy_init(&entropy_context);
-
-    // Use existing shared pointers, don't create new ones
-    mbedtls_pk_free(private_key_context_.get());
-    mbedtls_pk_init(private_key_context_.get());
-
-    mbedtls_ctr_drbg_free(drbg_context_.get());
-    mbedtls_ctr_drbg_init(drbg_context_.get());
-
-    int return_code = mbedtls_ctr_drbg_seed(drbg_context_.get(), mbedtls_entropy_func,
-                                            &entropy_context, nullptr, 0);
-    if (return_code != 0)
+    // Remove any previously generated PSA key.
+    if (crypto_context_.private_key != PSA_KEY_ID_NULL)
     {
-      LOG_ERROR("Last error was: -0x%04x", (unsigned int)-return_code);
+      psa_destroy_key (crypto_context_.private_key);
+      crypto_context_.private_key = PSA_KEY_ID_NULL;
+    }
+    crypto_context_.initialised = false;
+    psa_key_attributes_t attributes = PSA_KEY_ATTRIBUTES_INIT;
+    psa_set_key_type (&attributes, PSA_KEY_TYPE_ECC_KEY_PAIR(PSA_ECC_FAMILY_SECP_R1));
+    psa_set_key_bits (&attributes, 256);
+    psa_set_key_usage_flags (&attributes, PSA_KEY_USAGE_EXPORT | PSA_KEY_USAGE_DERIVE);
+    psa_set_key_algorithm (&attributes, PSA_ALG_ECDH);
+    int status = psa_generate_key (&attributes, &crypto_context_.private_key);
+    if (status != PSA_SUCCESS)
+    {
+      LOG_ERROR ("[PSA] key generation failed: %d", status);
       return TeslaBLE_Status_E_ERROR_INTERNAL;
     }
-
-    return_code = mbedtls_pk_setup(
-        private_key_context_.get(),
-        mbedtls_pk_info_from_type((mbedtls_pk_type_t)MBEDTLS_PK_ECKEY));
-
-    if (return_code != 0)
-    {
-      LOG_ERROR("Last error was: -0x%04x", (unsigned int)-return_code);
-      return TeslaBLE_Status_E_ERROR_INTERNAL;
-    }
-
-    return_code = mbedtls_ecp_gen_key(
-        MBEDTLS_ECP_DP_SECP256R1, mbedtls_pk_ec(*private_key_context_.get()),
-        mbedtls_ctr_drbg_random, drbg_context_.get());
-
-    if (return_code != 0)
-    {
-      LOG_ERROR("Last error was: -0x%04x", (unsigned int)-return_code);
-      return TeslaBLE_Status_E_ERROR_INTERNAL;
-    }
-
+    crypto_context_.initialised = true;
+    psa_reset_key_attributes(&attributes);
+    // Both sessions use the same identity key.
+    session_vcsec_->setPrivateKeyId(crypto_context_.private_key);
+    session_infotainment_->setPrivateKeyId(crypto_context_.private_key);
     return this->generatePublicKey();
   }
-
   int Client::loadPrivateKey(const uint8_t *private_key_buffer,
                              size_t private_key_length)
   {
-    mbedtls_entropy_context entropy_context;
-    mbedtls_entropy_init(&entropy_context);
-
-    // Use existing shared pointers, don't create new ones
-    mbedtls_pk_free(private_key_context_.get());
-    mbedtls_pk_init(private_key_context_.get());
-
-    mbedtls_ctr_drbg_free(drbg_context_.get());
-    mbedtls_ctr_drbg_init(drbg_context_.get());
-
-    int return_code = mbedtls_ctr_drbg_seed(drbg_context_.get(), mbedtls_entropy_func,
-                                            &entropy_context, nullptr, 0);
-    if (return_code != 0)
+    // PSA should already have been initialised once using psa_crypto_init().
+    // Decode the existing PEM private key.
+    std::array<uint8_t, 32> private_key;
+    if (!extract_p256_private_key (private_key_buffer, private_key_length, private_key))
     {
-      LOG_ERROR("Last error was: -0x%04x", (unsigned int)-return_code);
+      LOG_ERROR ("Failed to extract P-256 private key from PEM");
       return TeslaBLE_Status_E_ERROR_INTERNAL;
     }
-
-    pb_byte_t password[0];
-    return_code = mbedtls_pk_parse_key(
-        private_key_context_.get(), private_key_buffer, private_key_length,
-        password, 0, mbedtls_ctr_drbg_random, drbg_context_.get());
-
-    if (return_code != 0)
+    // Remove any previously imported PSA key.
+    if (crypto_context_.private_key != PSA_KEY_ID_NULL)
     {
-      LOG_ERROR("Last error was: -0x%04x", (unsigned int)-return_code);
+      psa_destroy_key(crypto_context_.private_key);
+      crypto_context_.private_key = PSA_KEY_ID_NULL;
+    }
+    crypto_context_.initialised = false;
+    // Configure the PSA key attributes.
+    psa_key_attributes_t attributes = PSA_KEY_ATTRIBUTES_INIT;
+    psa_set_key_type (&attributes, PSA_KEY_TYPE_ECC_KEY_PAIR(PSA_ECC_FAMILY_SECP_R1));
+    psa_set_key_bits (&attributes, 256);
+    psa_set_key_usage_flags (&attributes, PSA_KEY_USAGE_DERIVE | PSA_KEY_USAGE_EXPORT);
+    psa_set_key_algorithm (&attributes, PSA_ALG_ECDH);
+    // Import the existing private key into PSA.
+    psa_status_t status = psa_import_key (&attributes, private_key.data(), private_key.size(), &crypto_context_.private_key);
+    psa_reset_key_attributes (&attributes);
+    if (status != PSA_SUCCESS)
+    {
+      LOG_ERROR ("PSA private key import failed: %d", status);
       return TeslaBLE_Status_E_ERROR_INTERNAL;
     }
-
-    session_vcsec_->setPrivateKeyContext(private_key_context_);
-    session_infotainment_->setPrivateKeyContext(private_key_context_);
-
+    crypto_context_.initialised = true;
+    // Give both Tesla sessions access to the same identity key.
+    session_vcsec_->setPrivateKeyId (crypto_context_.private_key);
+    session_infotainment_->setPrivateKeyId (crypto_context_.private_key);
     return this->generatePublicKey();
   }
-
   int Client::getPrivateKey(pb_byte_t *output_buffer, size_t output_buffer_length, size_t *output_length)
   {
-    int return_code = mbedtls_pk_write_key_pem(private_key_context_.get(), output_buffer, output_buffer_length);
-    if (return_code != 0)
+    if ((output_buffer == nullptr) || (output_length == nullptr) || (!crypto_context_.initialised) || (crypto_context_.private_key == PSA_KEY_ID_NULL))
     {
-      LOG_ERROR("Failed to write private key");
+      LOG_ERROR ("Private key is not initialised or output is invalid");
       return TeslaBLE_Status_E_ERROR_INTERNAL;
     }
-    *output_length = strlen((char *)output_buffer) + 1;
+    uint8_t private_key[32];
+    uint8_t public_key[65];
+    size_t private_length = 0;
+    size_t public_length = 0;
+    psa_status_t status = psa_export_key (crypto_context_.private_key, private_key, sizeof(private_key), &private_length);
+    if ((status != PSA_SUCCESS) || (private_length != sizeof(private_key)))
+    {
+      LOG_ERROR ("Failed to export private key: %d", (int) status);
+      return TeslaBLE_Status_E_ERROR_INTERNAL;
+    }
+    status = psa_export_public_key (crypto_context_.private_key, public_key, sizeof(public_key), &public_length);
+    if ((status != PSA_SUCCESS) || (public_length != sizeof(public_key)) || (public_key[0] != 0x04))
+    {
+      LOG_ERROR ("Failed to export public key: %d", (int) status);
+      return TeslaBLE_Status_E_ERROR_INTERNAL;
+    }
+    // Fixed SEC1 DER structure for P-256.
+    // Fixed SEC1 DER structure for P-256.
+    static const uint8_t DER_HEADER[]  = {0x30, 0x77, 0x02, 0x01, 0x01, 0x04, 0x20};
+    static const uint8_t DER_TRAILER[] = {0xA0, 0x0A, 0x06, 0x08, 0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x03, 0x01, 0x07, 0xA1, 0x44, 0x03, 0x42, 0x00};
+    uint8_t der[121];
+    memcpy (&der[0],  DER_HEADER,  sizeof(DER_HEADER));    // bytes 0..6
+    memcpy (&der[7],  private_key, sizeof(private_key));   // bytes 7..38
+    memcpy (&der[39], DER_TRAILER, sizeof(DER_TRAILER));   // bytes 39..55
+    memcpy (&der[56], public_key,  sizeof(public_key));    // bytes 56..120
+    static constexpr char base64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string pem = "-----BEGIN EC PRIVATE KEY-----\n";
+    for (size_t i = 0; i < sizeof(der); i += 3)
+    {
+      uint32_t value = ((uint32_t) der[i] << 16);
+      if ((i + 1) < sizeof(der))
+        value |= ((uint32_t) der[i + 1] << 8);
+      if ((i + 2) < sizeof(der))
+        value |= der[i + 2];
+      pem += base64[(value >> 18) & 0x3F];
+      pem += base64[(value >> 12) & 0x3F];
+      pem += ((i + 1) < sizeof(der)) ? base64[(value >> 6) & 0x3F] : '=';
+      pem += ((i + 2) < sizeof(der)) ? base64[value & 0x3F] : '=';
+      if (((i + 3) % 48) == 0)
+        pem += '\n';
+    }
+    if ((sizeof(der) % 48) != 0)
+       pem += '\n';
+    pem += "-----END EC PRIVATE KEY-----\n";
+    if ((pem.size() + 1) > output_buffer_length)
+    {
+      LOG_ERROR("Output buffer too small for private key PEM");
+      return TeslaBLE_Status_E_ERROR_INTERNAL;
+    }
+    memcpy(output_buffer, pem.c_str(), pem.size() + 1);
+    *output_length = pem.size() + 1;
     return TeslaBLE_Status_E_OK;
   }
-
   int Client::getPublicKey(pb_byte_t *output_buffer, size_t output_buffer_length)
   {
     if (this->public_key_size_ <= output_buffer_length)
@@ -180,35 +257,38 @@ namespace TeslaBLE
     }
     return 0;
   }
-
   int Client::generatePublicKey()
   {
-    int return_code = mbedtls_ecp_point_write_binary(
-        &mbedtls_pk_ec(*private_key_context_.get())->private_grp,
-        &mbedtls_pk_ec(*private_key_context_.get())->private_Q,
-        MBEDTLS_ECP_PF_UNCOMPRESSED, &this->public_key_size_, this->public_key_,
-        sizeof(this->public_key_));
-
-    if (return_code != 0)
+    if ((!crypto_context_.initialised) || (crypto_context_.private_key == PSA_KEY_ID_NULL))
     {
-      LOG_ERROR("Last error was: -0x%04x", (unsigned int)-return_code);
+      LOG_ERROR ("PSA private key is not initialised");
+      return TeslaBLE_Status_E_ERROR_INTERNAL;
+    }
+    psa_status_t status = psa_export_public_key(crypto_context_.private_key, this->public_key_, sizeof(this->public_key_), &this->public_key_size_);
+    if (status != PSA_SUCCESS)
+    {
+      LOG_ERROR("PSA public key export failed: %d", (int)status);
+      return TeslaBLE_Status_E_ERROR_INTERNAL;
+    }
+    if ((this->public_key_size_ != 65) || (this->public_key_[0] != 0x04))
+    {
+      LOG_ERROR("Unexpected public key size: %u", (unsigned int)this->public_key_size_);
       return TeslaBLE_Status_E_ERROR_INTERNAL;
     }
     return this->GenerateKeyId();
   }
-
   int Client::GenerateKeyId()
   {
+    size_t hash_length = 0;
     pb_byte_t buffer[20];
-    int return_code = mbedtls_sha1(this->public_key_, this->public_key_size_, buffer);
-    if (return_code != 0)
+    psa_status_t status = psa_hash_compute (PSA_ALG_SHA_1, this->public_key_, this->public_key_size_, buffer, sizeof(buffer), &hash_length);
+    if ((status != PSA_SUCCESS) || (hash_length != sizeof(buffer)))
     {
-      LOG_ERROR("SHA1 KeyId hash error: -0x%04x", (unsigned int)-return_code);
+      LOG_ERROR ("PSA SHA1 KeyId hash error: %d", (int)status);
       return TeslaBLE_Status_E_ERROR_INTERNAL;
     }
-
     // we only need the first 4 bytes
-    memcpy(this->public_key_id_, buffer, 4);
+    memcpy (this->public_key_id_, buffer, 4);
     return TeslaBLE_Status_E_OK;
   }
     /*
@@ -248,7 +328,7 @@ namespace TeslaBLE
                                     size_t *output_length)
   {
     // printf("Building whitelist message\n");
-    if (!mbedtls_pk_can_do(this->private_key_context_.get(), MBEDTLS_PK_ECKEY))
+    if ((!crypto_context_.initialised) || (crypto_context_.private_key == PSA_KEY_ID_NULL))
     {
       LOG_ERROR("[buildWhiteListMessage] Private key is not initialized");
       return TeslaBLE_Status_E_ERROR_PRIVATE_KEY_NOT_INITIALIZED;
@@ -326,7 +406,7 @@ namespace TeslaBLE
                                     size_t input_buffer_length,
                                     UniversalMessage_RoutableMessage *output)
   {
-    LOG_INFO ("[parseUniversalMessage] Entering at version 2026.12.0 %s", TAG);
+    LOG_INFO ("[parseUniversalMessage] Entering at version 2026.12.1 %s", TAG);
     return decodeProtoBuffer (input_buffer, input_buffer_length, UniversalMessage_RoutableMessage_fields, output, "parseUniversalMessage");
   }
 
@@ -362,11 +442,12 @@ namespace TeslaBLE
     return 0;
   }
 */
-  int Client::parsePayloadCarServerResponse(const UniversalMessage_RoutableMessage_protobuf_message_as_bytes_t *input_buffer,
-                                            Signatures_SignatureData *signature_data,
-                                            pb_size_t which_sub_sigData,
-                                            UniversalMessage_MessageFault_E signed_message_fault,
-                                            CarServer_Response *output)
+  int Client::parsePayloadCarServerResponse (const UniversalMessage_RoutableMessage_protobuf_message_as_bytes_t *input_buffer,
+                                             Signatures_SignatureData                                           *signature_data,
+                                             pb_size_t                                                           which_sub_sigData,
+                                             UniversalMessage_MessageFault_E                                     signed_message_fault,
+                                             CarServer_Response                                                 *output,
+                                             uint32_t                                                            flags)
   {
     // If encrypted, decrypt the payload
     if (which_sub_sigData != 0)
@@ -393,11 +474,12 @@ namespace TeslaBLE
               signature_data->sig_type.AES_GCM_Response_data.tag,
               this->last_request_hash_,
               this->last_request_hash_length_,
-              UniversalMessage_Flags_FLAG_ENCRYPT_RESPONSE,
+              flags,
               signed_message_fault,
               decrypt_buffer.bytes,
               sizeof(decrypt_buffer.bytes),
-              &decrypt_length);
+              &decrypt_length,
+              signature_data->sig_type.AES_GCM_Response_data.counter);
           if (return_code != TeslaBLE_Status_E_OK)
           {
             LOG_ERROR("[parsePayloadCarServerResponse] Failed to decrypt response");
@@ -473,7 +555,7 @@ namespace TeslaBLE
       const pb_byte_t *epoch = session->getEpoch();
 
       // Construct AD buffer for encryption
-      static pb_byte_t ad_buffer[56];
+      static pb_byte_t ad_buffer[128];
       size_t ad_buffer_length = 0;
       session->ConstructADBuffer(
           Signatures_SignatureType_SIGNATURE_TYPE_AES_GCM_PERSONALIZED,
