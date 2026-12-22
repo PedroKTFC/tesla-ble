@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <miniz.h>
 #include <iomanip>
 //#include <esphome/core/helpers.h>
 #include <pb_decode.h>
@@ -485,19 +486,34 @@ static bool extract_p256_private_key (const unsigned char *pem_data,
             LOG_ERROR("[parsePayloadCarServerResponse] Failed to decrypt response");
             return TeslaBLE_Status_E_ERROR_DECRYPT;
           }
+          // Decompress the response if it's compressed
+          static constexpr uint32_t FLAG_COMPRESSED_ZLIB = 1u << 3;
+          const pb_byte_t *data = decrypt_buffer.bytes;
+          size_t data_len       = decrypt_length;
+          static UniversalMessage_RoutableMessage_protobuf_message_as_bytes_t inflated;
+          if (flags & FLAG_COMPRESSED_ZLIB)
+          {
+    LOG_INFO ("[parsePayloadCarServerResponse] Response is compressed", TAG);
+            size_t n = tinfl_decompress_mem_to_mem(inflated.bytes, sizeof(inflated.bytes), data, data_len, TINFL_FLAG_PARSE_ZLIB_HEADER);
+            if (n == TINFL_DECOMPRESS_MEM_TO_MEM_FAILED)
+            {
+              LOG_ERROR("[parsePayloadCarServerResponse] zlib inflate failed (corrupt data or output too large)");
+              return TeslaBLE_Status_E_ERROR_PB_DECODING;
+            }
+            data = inflated.bytes;
+            data_len = n;
+          }
           // Set the size of the decrypted buffer
-          decrypt_buffer.size = decrypt_length;
-          ESP_LOG_BUFFER_HEXDUMP (TAG, decrypt_buffer.bytes, decrypt_buffer.size, ESP_LOG_DEBUG);
-          pb_istream_t stream = pb_istream_from_buffer(decrypt_buffer.bytes, decrypt_buffer.size);
+//          decrypt_buffer.size = decrypt_length;   // size of what is actually in decrypt_buffer
+          ESP_LOG_BUFFER_HEXDUMP (TAG, data, data_len, ESP_LOG_DEBUG);
+          pb_istream_t stream = pb_istream_from_buffer (data, data_len);
           if (!pb_decode(&stream, CarServer_Response_fields, output))
           {
             LOG_ERROR("[parsePayloadCarServerResponse-1] Decoding failed: %s", PB_GET_ERROR(&stream));
             return TeslaBLE_Status_E_ERROR_PB_DECODING;
           }
           if (stream.bytes_left != 0)   // detect malformed messages
-          {
             LOG_WARNING("[parsePayloadCarServerResponse-1] Decode warning: %d extra bytes remaining", (int)stream.bytes_left);
-          }
           break;
         }
         default:
@@ -512,12 +528,13 @@ static bool extract_p256_private_key (const unsigned char *pem_data,
     return TeslaBLE_Status_E_OK;
   }
 
-  int Client::buildUniversalMessageWithPayload(const pb_byte_t *payload,
-                                               size_t payload_length,
-                                               UniversalMessage_Domain domain,
-                                               pb_byte_t *output_buffer,
-                                               size_t *output_length,
-                                               bool encryptPayload)
+  int Client::buildUniversalMessageWithPayload(const pb_byte_t         *payload,
+                                               size_t                   payload_length,
+                                               UniversalMessage_Domain  domain,
+                                               pb_byte_t               *output_buffer,
+                                               size_t                  *output_length,
+                                               bool                     encryptPayload,
+                                               uint32_t                 extra_flags)
   {
     universal_message_                                       = UniversalMessage_RoutableMessage_init_default;
     universal_message_.to_destination                        = UniversalMessage_Destination_init_default;
@@ -537,8 +554,7 @@ static bool extract_p256_private_key (const unsigned char *pem_data,
      * The flags field is a bit mask of `universal_message.Flags` values. Vehicles authenticate this value, but ignore unrecognized bits.
      * Clients should always set the `FLAG_ENCRYPT_RESPONSE` bit which instructs vehicles with compatible firmware (2024.38+) to encrypt the response.
      */
-    universal_message_.flags = (1 << UniversalMessage_Flags_FLAG_ENCRYPT_RESPONSE);
-
+    universal_message_.flags = (1 << UniversalMessage_Flags_FLAG_ENCRYPT_RESPONSE) | extra_flags;
     if (encryptPayload)
     {
       if (!session->isInitialized())
@@ -757,8 +773,12 @@ static bool extract_p256_private_key (const unsigned char *pem_data,
     }
     // build universal message
     size_t ubuffer_size = UniversalMessage_RoutableMessage_size;
-    return_code = this->buildUniversalMessageWithPayload(payload_buffer, payload_length, UniversalMessage_Domain_DOMAIN_INFOTAINMENT,
-                  output_buffer+2, &ubuffer_size, true);
+    // Ask for data request messages to be compressed
+    static constexpr uint32_t FLAG_SUPPORTS_COMPRESSION_ZLIB = 1u << 4;
+    const bool is_get = (action->which_action_msg == CarServer_Action_vehicleAction_tag) &&
+                        (action->action_msg.vehicleAction.which_vehicle_action_msg == CarServer_VehicleAction_getVehicleData_tag);
+    return_code = this->buildUniversalMessageWithPayload (payload_buffer, payload_length, UniversalMessage_Domain_DOMAIN_INFOTAINMENT,
+                                                          output_buffer+2, &ubuffer_size, true, is_get ? FLAG_SUPPORTS_COMPRESSION_ZLIB : 0);
     if (return_code != TeslaBLE_Status_E_OK)
     {
       LOG_ERROR("[buildCarServerActionPayload] Failed to build car action message");       
