@@ -109,13 +109,13 @@ namespace TeslaBLE
         pb_byte_t *output_buffer,
         size_t *output_length);
 
-    int buildUniversalMessageWithPayload(
-        const pb_byte_t *payload,
-        size_t payload_length,
-        UniversalMessage_Domain domain,
-        pb_byte_t *output_buffer,
-        size_t *output_length,
-        bool encryptPayload = false);
+    int buildUniversalMessageWithPayload (const pb_byte_t         *payload,
+                                          size_t                   payload_length,
+                                          UniversalMessage_Domain  domain,
+                                          pb_byte_t               *output_buffer,
+                                          size_t                  *output_length,
+                                          bool                     encryptPayload = false,
+                                          uint32_t                 extra_flags = 0);
 
     int buildVCSECInformationRequestMessage(
         VCSEC_InformationRequestType request_type,
