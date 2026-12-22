@@ -406,7 +406,7 @@ static bool extract_p256_private_key (const unsigned char *pem_data,
                                     size_t input_buffer_length,
                                     UniversalMessage_RoutableMessage *output)
   {
-    LOG_INFO ("[parseUniversalMessage] Entering at version 2026.12.1 %s", TAG);
+    LOG_INFO ("[parseUniversalMessage] Entering at version 2026.12.2-dev %s", TAG);
     return decodeProtoBuffer (input_buffer, input_buffer_length, UniversalMessage_RoutableMessage_fields, output, "parseUniversalMessage");
   }
 
