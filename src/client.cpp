@@ -487,20 +487,22 @@ static bool extract_p256_private_key (const unsigned char *pem_data,
             return TeslaBLE_Status_E_ERROR_DECRYPT;
           }
           // Decompress the response if it's compressed
+LOG_INFO ("[parsePayloadCarServerResponse] Before trying to decompress, size = ", decrypt_length);
           static constexpr uint32_t FLAG_COMPRESSED_ZLIB = 1u << 3;
           const pb_byte_t *data = decrypt_buffer.bytes;
           size_t data_len       = decrypt_length;
-          static UniversalMessage_RoutableMessage_protobuf_message_as_bytes_t inflated;
+          static pb_byte_t inflated[1024];
           if (flags & FLAG_COMPRESSED_ZLIB)
           {
-    LOG_INFO ("[parsePayloadCarServerResponse] Response is compressed", TAG);
-            size_t n = tinfl_decompress_mem_to_mem(inflated.bytes, sizeof(inflated.bytes), data, data_len, TINFL_FLAG_PARSE_ZLIB_HEADER);
+LOG_INFO ("[parsePayloadCarServerResponse] Response is compressed");
+            size_t n = tinfl_decompress_mem_to_mem(inflated, sizeof(inflated), data, data_len, TINFL_FLAG_PARSE_ZLIB_HEADER);
+LOG_INFO ("[parsePayloadCarServerResponse] Decompressed size = ", n);
             if (n == TINFL_DECOMPRESS_MEM_TO_MEM_FAILED)
             {
               LOG_ERROR("[parsePayloadCarServerResponse] zlib inflate failed (corrupt data or output too large)");
               return TeslaBLE_Status_E_ERROR_PB_DECODING;
             }
-            data = inflated.bytes;
+            data = inflated;
             data_len = n;
           }
           // Set the size of the decrypted buffer
