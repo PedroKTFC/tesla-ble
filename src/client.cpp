@@ -785,12 +785,12 @@ LOG_INFO ("[parsePayloadCarServerResponse] Decompressed size = %u", (unsigned) o
     }
     // build universal message
     size_t ubuffer_size = UniversalMessage_RoutableMessage_size;
-    // Ask for data request messages to be compressed
     static constexpr uint32_t FLAG_SUPPORTS_COMPRESSION_ZLIB = 1u << 4;
     const bool is_get = (action->which_action_msg == CarServer_Action_vehicleAction_tag) &&
                         (action->action_msg.vehicleAction.which_vehicle_action_msg == CarServer_VehicleAction_getVehicleData_tag);
-    return_code = this->buildUniversalMessageWithPayload (payload_buffer, payload_length, UniversalMessage_Domain_DOMAIN_INFOTAINMENT,
-                                                          output_buffer+2, &ubuffer_size, true, is_get ? FLAG_SUPPORTS_COMPRESSION_ZLIB : 0);
+    // Ask for data request messages to be compressed if configured in user's yaml
+    const uint32_t compression_flags = ((is_get) && (compression_mode_ == CompressionMode::ZLIB)) ? FLAG_SUPPORTS_COMPRESSION_ZLIB : 0;
+    return_code = this->buildUniversalMessageWithPayload (payload_buffer, payload_length, UniversalMessage_Domain_DOMAIN_INFOTAINMENT, output_buffer+2, &ubuffer_size, true, compression_flags);
     if (return_code != TeslaBLE_Status_E_OK)
     {
       LOG_ERROR("[buildCarServerActionPayload] Failed to build car action message");       
