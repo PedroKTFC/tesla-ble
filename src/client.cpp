@@ -513,7 +513,7 @@ LOG_INFO ("[parsePayloadCarServerResponse] Response is compressed");
             }
 LOG_INFO ("[parsePayloadCarServerResponse] Decompressed size = %u", (unsigned) out_bytes);
             data = inflated;
-            data_len = n;
+            data_len = out_bytes;
           }
           // Set the size of the decrypted buffer
 //          decrypt_buffer.size = decrypt_length;   // size of what is actually in decrypt_buffer
