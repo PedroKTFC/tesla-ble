@@ -487,7 +487,7 @@ static bool extract_p256_private_key (const unsigned char *pem_data,
             return TeslaBLE_Status_E_ERROR_DECRYPT;
           }
           // Decompress the response if it's compressed
-LOG_INFO ("[parsePayloadCarServerResponse] Before trying to decompress, size = ", decrypt_length);
+LOG_INFO ("[parsePayloadCarServerResponse] Before trying to decompress, size = %u", (unsigned) decrypt_length);
           static constexpr uint32_t FLAG_COMPRESSED_ZLIB = 1u << 3;
           const pb_byte_t *data = decrypt_buffer.bytes;
           size_t data_len       = decrypt_length;
@@ -495,13 +495,23 @@ LOG_INFO ("[parsePayloadCarServerResponse] Before trying to decompress, size = "
           if (flags & FLAG_COMPRESSED_ZLIB)
           {
 LOG_INFO ("[parsePayloadCarServerResponse] Response is compressed");
-            size_t n = tinfl_decompress_mem_to_mem(inflated, sizeof(inflated), data, data_len, TINFL_FLAG_PARSE_ZLIB_HEADER);
-LOG_INFO ("[parsePayloadCarServerResponse] Decompressed size = ", n);
-            if (n == TINFL_DECOMPRESS_MEM_TO_MEM_FAILED)
+            auto *d = static_cast<tinfl_decompressor *>(malloc(sizeof(tinfl_decompressor)));   // ~11 KB, freed below
+            if (d == nullptr)
             {
-              LOG_ERROR("[parsePayloadCarServerResponse] zlib inflate failed (corrupt data or output too large)");
+              LOG_ERROR("[parsePayloadCarServerResponse] No memory for inflate");
+              return TeslaBLE_Status_E_ERROR_INTERNAL;
+            }
+            tinfl_init(d);
+            size_t in_bytes  = data_len;
+            size_t out_bytes = sizeof(inflated);
+            tinfl_status st  = tinfl_decompress (d, data, &in_bytes, inflated, inflated, &out_bytes, TINFL_FLAG_PARSE_ZLIB_HEADER | TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF);
+            free(d);
+            if (st != TINFL_STATUS_DONE)
+            {
+              LOG_ERROR("[parsePayloadCarServerResponse] zlib inflate failed (%d)", (int)st);
               return TeslaBLE_Status_E_ERROR_PB_DECODING;
             }
+LOG_INFO ("[parsePayloadCarServerResponse] Decompressed size = %u", (unsigned) out_bytes);
             data = inflated;
             data_len = n;
           }
