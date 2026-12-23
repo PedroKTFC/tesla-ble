@@ -187,6 +187,10 @@ namespace TeslaBLE
       }
       return nullptr;
     }
+    void setCompressionMode (CompressionMode mode)
+    {
+      compression_mode_ = mode;
+    }
 
   protected:
     std::unique_ptr<Peer> session_vcsec_;
