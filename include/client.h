@@ -30,10 +30,6 @@ namespace TeslaBLE
             void *action_data;
             void (*configure_action)(CarServer_VehicleAction &, void *);
         };
-        void setCompressionMode (CompressionMode mode)
-        {
-          compression_mode_ = mode;
-        }
   public:
     Client()
         : session_vcsec_(std::make_unique<Peer> (UniversalMessage_Domain_DOMAIN_VEHICLE_SECURITY)),
