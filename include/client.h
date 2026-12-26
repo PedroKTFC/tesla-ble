@@ -15,6 +15,11 @@
 
 namespace TeslaBLE
 {
+  enum class CompressionMode : uint8_t
+  {
+    NONE,
+    ZLIB
+  };
   class Client
   {
     private:
@@ -25,7 +30,6 @@ namespace TeslaBLE
             void *action_data;
             void (*configure_action)(CarServer_VehicleAction &, void *);
         };
-
   public:
     Client()
         : session_vcsec_(std::make_unique<Peer> (UniversalMessage_Domain_DOMAIN_VEHICLE_SECURITY)),
@@ -109,13 +113,13 @@ namespace TeslaBLE
         pb_byte_t *output_buffer,
         size_t *output_length);
 
-    int buildUniversalMessageWithPayload(
-        const pb_byte_t *payload,
-        size_t payload_length,
-        UniversalMessage_Domain domain,
-        pb_byte_t *output_buffer,
-        size_t *output_length,
-        bool encryptPayload = false);
+    int buildUniversalMessageWithPayload (const pb_byte_t         *payload,
+                                          size_t                   payload_length,
+                                          UniversalMessage_Domain  domain,
+                                          pb_byte_t               *output_buffer,
+                                          size_t                  *output_length,
+                                          bool                     encryptPayload = false,
+                                          uint32_t                 extra_flags = 0);
 
     int buildVCSECInformationRequestMessage(
         VCSEC_InformationRequestType request_type,
@@ -179,6 +183,10 @@ namespace TeslaBLE
       }
       return nullptr;
     }
+    void setCompressionMode (CompressionMode mode)
+    {
+      compression_mode_ = mode;
+    }
 
   protected:
     std::unique_ptr<Peer> session_vcsec_;
@@ -192,6 +200,7 @@ namespace TeslaBLE
         bool initialised = false;
     };
     CryptoContext crypto_context_;
+    CompressionMode compression_mode_ = CompressionMode::NONE;
     unsigned char public_key_id_[4];
     static constexpr size_t PUBLIC_KEY_SIZE = 65;
     uint8_t public_key_[PUBLIC_KEY_SIZE];
