@@ -2606,10 +2606,6 @@ extern const pb_msgdesc_t CarServer_ShiftState_msg;
 #define CarServer_ShiftState_fields &CarServer_ShiftState_msg
 
 /* Maximum encoded size of messages (where known) */
-#if defined(CarServer_ChargeSchedule_size)
-#endif
-#if defined(CarServer_PreconditionSchedule_size)
-#endif
 /* CarServer_VehicleData_size depends on runtime parameters */
 /* CarServer_DriveState_size depends on runtime parameters */
 /* CarServer_ChargeState_size depends on runtime parameters */
@@ -2617,7 +2613,7 @@ extern const pb_msgdesc_t CarServer_ShiftState_msg;
 /* CarServer_LocationState_size depends on runtime parameters */
 /* CarServer_MediaState_size depends on runtime parameters */
 /* CarServer_MediaDetailState_size depends on runtime parameters */
-#define CARSERVER_VEHICLE_PB_H_MAX_SIZE          CarServer_ClimateState_size
+#define CARSERVER_VEHICLE_PB_H_MAX_SIZE          CarServer_ChargeScheduleState_size
 #define CarServer_ChargeOnSolarStateChargingOnAnything_size 0
 #define CarServer_ChargeOnSolarStateChargingOnExcessSolar_size 0
 #define CarServer_ChargeOnSolarStateError_size   0
@@ -2627,6 +2623,7 @@ extern const pb_msgdesc_t CarServer_ShiftState_msg;
 #define CarServer_ChargeOnSolarStateUserStopped_size 0
 #define CarServer_ChargeOnSolarStateWaitingForServer_size 0
 #define CarServer_ChargeOnSolarState_size        4
+#define CarServer_ChargeScheduleState_size       4278
 #define CarServer_ChargeState_CableType_size     2
 #define CarServer_ChargeState_ChargerBrand_size  2
 #define CarServer_ChargeState_ChargerType_size   2
@@ -2641,6 +2638,7 @@ extern const pb_msgdesc_t CarServer_ShiftState_msg;
 #define CarServer_LocationState_GPSCoordinateType_size 2
 #define CarServer_ParentalControlsSettings_size  45
 #define CarServer_ParentalControlsState_size     51
+#define CarServer_PreconditioningScheduleState_size 3770
 #define CarServer_ShiftState_size                2
 #define CarServer_SoftwareUpdateState_SoftwareUpdateStatus_size 2
 #define CarServer_SoftwareUpdateState_size       115
@@ -2648,12 +2646,6 @@ extern const pb_msgdesc_t CarServer_ShiftState_msg;
 #define CarServer_TirePressureState_size         50
 #define CarServer_VehicleState_GuestMode_size    2
 #define CarServer_VehicleState_size              5
-#if defined(CarServer_ChargeSchedule_size) && defined(CarServer_ChargeSchedule_size)
-#define CarServer_ChargeScheduleState_size       (219 + 32*CarServer_ChargeSchedule_size + CarServer_ChargeSchedule_size)
-#endif
-#if defined(CarServer_PreconditionSchedule_size) && defined(CarServer_PreconditionSchedule_size)
-#define CarServer_PreconditioningScheduleState_size (206 + 32*CarServer_PreconditionSchedule_size + CarServer_PreconditionSchedule_size)
-#endif
 
 #ifdef __cplusplus
 } /* extern "C" */
