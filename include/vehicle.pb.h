@@ -4,7 +4,7 @@
 #ifndef PB_CARSERVER_VEHICLE_PB_H_INCLUDED
 #define PB_CARSERVER_VEHICLE_PB_H_INCLUDED
 #include <pb.h>
-//#include "google/protobuf/timestamp.pb.h" // This line is automatically added by nanopb but causes a compilation error & isn't needed. Always comment out like this.#include "vcsec.pb.h"
+//#include "google/protobuf/timestamp.pb.h" // This line is automatically added by nanopb but causes a compilation error & isn't needed. Always comment out like this.
 #include "vcsec.pb.h"
 #include "common.pb.h"
 #include "managed_charging.pb.h"
@@ -447,7 +447,7 @@ typedef struct _CarServer_SoftwareUpdateState {
     } optional_install_perc;
     pb_size_t which_optional_version;
     union {
-        pb_callback_t version;
+        char version[64];
     } optional_version;
 } CarServer_SoftwareUpdateState;
 
@@ -1514,7 +1514,7 @@ extern "C" {
 #define CarServer_SpeedLimitMode_init_default    {0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}}
 #define CarServer_ParentalControlsSettings_init_default {0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}}
 #define CarServer_ParentalControlsState_init_default {0, {0}, 0, {0}, false, CarServer_ParentalControlsSettings_init_default}
-#define CarServer_SoftwareUpdateState_init_default {false, CarServer_SoftwareUpdateState_SoftwareUpdateStatus_init_default, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {{{NULL}, NULL}}}
+#define CarServer_SoftwareUpdateState_init_default {false, CarServer_SoftwareUpdateState_SoftwareUpdateStatus_init_default, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {""}}
 #define CarServer_SoftwareUpdateState_SoftwareUpdateStatus_init_default {0, {CarServer_Void_init_default}}
 #define CarServer_DriveState_init_default        {false, CarServer_ShiftState_init_default, 0, {{{NULL}, NULL}}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, false, CarServer_LatLong_init_default, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}}
 #define CarServer_ChargeState_init_default       {false, CarServer_ChargeState_ChargingState_init_default, false, CarServer_ChargeState_ChargerType_init_default, false, CarServer_ChargeState_ChargerBrand_init_default, false, CarServer_ChargeState_CableType_init_default, false, CarServer_ChargePortLatchState_init_default, false, CarServer_PreconditioningTimes_init_default, false, CarServer_OffPeakChargingTimes_init_default, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {_CarServer_ChargeState_ScheduledChargingMode_MIN}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {_CarServer_ChargeState_ChargePortColor_E_MIN}, 0, {0}, 0, {_CarServer_ChargeState_ChargeLimitReason_MIN}, false, CarServer_ManagedChargingState_init_default, 0, {0}, 0, {_CarServer_ChargeState_OutletState_MIN}, 0, {_CarServer_ChargeState_PowerFeedState_MIN}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {_CarServer_ChargeState_PowershareType_MIN}, 0, {_CarServer_ChargeState_PowershareStatus_MIN}, 0, {_CarServer_ChargeState_PowershareStopReason_MIN}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {CarServer_LatLong_init_default}, 0, {CarServer_LatLong_init_default}, 0, {0}}
@@ -1553,7 +1553,7 @@ extern "C" {
 #define CarServer_SpeedLimitMode_init_zero       {0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}}
 #define CarServer_ParentalControlsSettings_init_zero {0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}}
 #define CarServer_ParentalControlsState_init_zero {0, {0}, 0, {0}, false, CarServer_ParentalControlsSettings_init_zero}
-#define CarServer_SoftwareUpdateState_init_zero  {false, CarServer_SoftwareUpdateState_SoftwareUpdateStatus_init_zero, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {{{NULL}, NULL}}}
+#define CarServer_SoftwareUpdateState_init_zero  {false, CarServer_SoftwareUpdateState_SoftwareUpdateStatus_init_zero, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {""}}
 #define CarServer_SoftwareUpdateState_SoftwareUpdateStatus_init_zero {0, {CarServer_Void_init_zero}}
 #define CarServer_DriveState_init_zero           {false, CarServer_ShiftState_init_zero, 0, {{{NULL}, NULL}}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, false, CarServer_LatLong_init_zero, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}}
 #define CarServer_ChargeState_init_zero          {false, CarServer_ChargeState_ChargingState_init_zero, false, CarServer_ChargeState_ChargerType_init_zero, false, CarServer_ChargeState_ChargerBrand_init_zero, false, CarServer_ChargeState_CableType_init_zero, false, CarServer_ChargePortLatchState_init_zero, false, CarServer_PreconditioningTimes_init_zero, false, CarServer_OffPeakChargingTimes_init_zero, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {_CarServer_ChargeState_ScheduledChargingMode_MIN}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {_CarServer_ChargeState_ChargePortColor_E_MIN}, 0, {0}, 0, {_CarServer_ChargeState_ChargeLimitReason_MIN}, false, CarServer_ManagedChargingState_init_zero, 0, {0}, 0, {_CarServer_ChargeState_OutletState_MIN}, 0, {_CarServer_ChargeState_PowerFeedState_MIN}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {_CarServer_ChargeState_PowershareType_MIN}, 0, {_CarServer_ChargeState_PowershareStatus_MIN}, 0, {_CarServer_ChargeState_PowershareStopReason_MIN}, 0, {0}, 0, {0}, 0, {0}, 0, {0}, 0, {CarServer_LatLong_init_zero}, 0, {CarServer_LatLong_init_zero}, 0, {0}}
@@ -2091,8 +2091,8 @@ X(a, STATIC,   ONEOF,    UINT64,   (optional_warning_time_remaining_ms,warning_t
 X(a, STATIC,   ONEOF,    UINT32,   (optional_expected_duration_sec,expected_duration_sec,optional_expected_duration_sec.expected_duration_sec), 104) \
 X(a, STATIC,   ONEOF,    UINT32,   (optional_download_perc,download_perc,optional_download_perc.download_perc), 105) \
 X(a, STATIC,   ONEOF,    UINT32,   (optional_install_perc,install_perc,optional_install_perc.install_perc), 106) \
-X(a, CALLBACK, ONEOF,    STRING,   (optional_version,version,optional_version.version), 107)
-#define CarServer_SoftwareUpdateState_CALLBACK pb_default_field_callback
+X(a, STATIC,   ONEOF,    STRING,   (optional_version,version,optional_version.version), 107)
+#define CarServer_SoftwareUpdateState_CALLBACK NULL
 #define CarServer_SoftwareUpdateState_DEFAULT NULL
 #define CarServer_SoftwareUpdateState_status_MSGTYPE CarServer_SoftwareUpdateState_SoftwareUpdateStatus
 
@@ -2607,7 +2607,6 @@ extern const pb_msgdesc_t CarServer_ShiftState_msg;
 
 /* Maximum encoded size of messages (where known) */
 /* CarServer_VehicleData_size depends on runtime parameters */
-/* CarServer_SoftwareUpdateState_size depends on runtime parameters */
 /* CarServer_DriveState_size depends on runtime parameters */
 /* CarServer_ChargeState_size depends on runtime parameters */
 /* CarServer_ManagedChargingState_size depends on runtime parameters */
@@ -2642,6 +2641,7 @@ extern const pb_msgdesc_t CarServer_ShiftState_msg;
 #define CarServer_PreconditioningScheduleState_size 3770
 #define CarServer_ShiftState_size                2
 #define CarServer_SoftwareUpdateState_SoftwareUpdateStatus_size 2
+#define CarServer_SoftwareUpdateState_size       115
 #define CarServer_SpeedLimitMode_size            24
 #define CarServer_TirePressureState_size         50
 #define CarServer_VehicleState_GuestMode_size    2
